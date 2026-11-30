@@ -77,13 +77,104 @@ the single-process flow above is simpler and is what's actually exercised day to
 
 ### 5. Run with Podman (production)
 
+The stack lives in `infra/` and has three pieces: **Caddy** (TLS, ports 80/443),
+**homeguard** (the app; SQLite in a volume) and an optional **odometer-ingestor**. The
+image is built from `infra/Containerfile` with the repo root as the build context,
+filtered by `.containerignore` (so host `bin/`/`obj/`, `.git`, dev databases and
+`infra/.env` never reach the builder).
+
+**Why Caddy is part of the stack.** Passkeys (WebAuthn), the service worker (PWA
+install) and Web Push only work in a *secure context*: HTTPS, or `localhost`. A phone
+opening `http://192.168.1.100:8080` gets none of them, so nobody could sign in. A
+WebAuthn RP ID is also meant to be a domain name rather than an IP. The app is therefore
+always opened as `https://<SERVER_DOMAIN>`, through Caddy.
+
+**Prerequisites**
+
+- `podman` and `podman-compose`. The optional ingestor uses compose *profiles*, which
+  older podman-compose releases ignore (the service would then start every time) —
+  check `podman-compose --version` (profile support landed around 1.0.6).
+- A **hostname** for the server that resolves on every device: an entry in the router's
+  DNS / Pi-hole, or in each device's hosts file (`homeguard.lan` or
+  `homeguard.home.arpa`; avoid `.local` — mDNS is unreliable on Android).
+- Ports 80/443. Rootless Podman can't bind below 1024 by default:
+  ```bash
+  echo 'net.ipv4.ip_unprivileged_port_start=80' | sudo tee /etc/sysctl.d/99-unprivileged-ports.conf
+  sudo sysctl --system
+  ```
+  (Alternatively run rootful, or publish Caddy on other ports and put the port into the
+  origin: `https://<SERVER_DOMAIN>:8443`.)
+
+**First start**
+
 ```bash
 cd infra
-podman-compose up -d
+cp .env.example .env      # set SERVER_DOMAIN, HOMEGUARD_API_KEY (openssl rand -hex 32), VAPID keys
+podman-compose up -d --build
 ```
 
-The image is built from `infra/Containerfile`.  
-Volumes: `homeguard-data` (SQLite), `homeguard-blobs` (local blob fallback).
+`infra/.env` holds secrets and is git-ignored; only `.env.example` is tracked.
+
+**Trust Caddy's root certificate on every device (once).** Caddy signs the HTTPS
+certificate with its own CA, so browsers warn until that CA is trusted:
+
+```bash
+podman cp homeguard-caddy:/data/caddy/pki/authorities/local/root.crt ./homeguard-root.crt
+```
+
+- iOS/iPadOS: send the file to the device, install the profile (Settings → *Profile
+  Downloaded*), then Settings → General → About → *Certificate Trust Settings* → enable
+  full trust for it.
+- Android: Settings → Security → *Install a certificate* → CA certificate (menu names
+  vary by vendor).
+- Desktop: import into the OS trust store; Firefox keeps its own store.
+
+Then open `https://<SERVER_DOMAIN>` and register a passkey — the first registered user
+becomes the owner.
+
+**Optional: odometer ingestor** (VW EU Data Act portal, Cupra). Off by default: without
+the `EUDA_*` values in `.env` it exits immediately, and a restart policy would loop it.
+Fill in `.env` (see `tools/euda-ingestor/README.md`), then:
+
+```bash
+podman-compose --profile euda up -d
+```
+
+**Volumes**
+
+| Volume | Holds | Note |
+|---|---|---|
+| `homeguard-data` | SQLite database and the Data Protection key ring (`keys/`) | Back it up. The keys are not encrypted at rest — treat the volume as secret. |
+| `homeguard-blobs` | local blob fallback | |
+| `homeguard-logs` | Serilog files (`/app/logs`) | `podman exec homeguard ls /app/logs` |
+| `caddy-data` | Caddy's root CA and issued certificates | Don't delete: a new CA means installing the certificate on every device again. |
+| `caddy-config` | Caddy's autosaved config | |
+| `euda-ingestor-state` | ingestor progress | profile `euda` only |
+
+**Updating.** `git pull && cd infra && podman-compose up -d --build`. Migrations run on
+startup. Signed-in users stay signed in: the cookie key ring is in `homeguard-data`
+(`DataProtection__KeysPath`, set in the image), not in the container's writable layer.
+
+**Start on boot.** `restart: unless-stopped` alone does not start containers after a
+reboot under Podman. For rootless, enable lingering and the restart unit:
+
+```bash
+loginctl enable-linger "$USER"
+systemctl --user enable --now podman-restart.service
+```
+
+If the containers don't come back after a reboot, change `unless-stopped` to `always`
+in `podman-compose.yml` — older `podman-restart.service` versions only pick up `always`.
+
+**Changing `SERVER_DOMAIN` later (or moving from the old IP-based setup).** A passkey is
+bound to the RP ID, which is `SERVER_DOMAIN`; after it changes, existing passkeys are no
+longer offered. Back up `homeguard-data` before switching, and expect to register again.
+
+**Port 8080.** Still published, plain HTTP, for iCal subscribers (the feed is anonymous
+by design). You can't sign in over it. To expose only Caddy, change the mapping to
+`"127.0.0.1:8080:8080"` or remove `ports` from the `homeguard` service.
+
+**Logs.** `podman logs homeguard`, `podman logs homeguard-caddy`.
 
 ### 6. Manual / LAN deployment (without Podman)
 
@@ -152,6 +243,13 @@ HTTPS redirection and HSTS only activate when an `Https` endpoint is actually co
 here — an HTTP-only LAN deployment stays HTTP-only instead of redirecting to a port
 nothing is listening on.
 
+> **Passkeys need a secure context.** A plain-HTTP LAN-IP setup like the one above serves
+> the API and the iCal feed, but signing in from another device will not work: browsers
+> only treat HTTPS and `localhost`/`127.0.0.1` as secure (the dev setup in §4 works for
+> that reason), and the service worker and Web Push need the same. For anything beyond
+> poking the API, put TLS in front — see §5; `infra/Caddyfile` works without containers
+> too (point `reverse_proxy` at `localhost:8080`).
+
 ---
 
 ## Project structure
@@ -169,8 +267,12 @@ tests/
   HomeGuard.Tests.Unit/
   HomeGuard.Tests.Integration/
 infra/
-  Containerfile
-  podman-compose.yml
+  Containerfile               Multi-stage build of HomeGuard.Api (publish embeds the WASM client)
+  podman-compose.yml          caddy + homeguard (+ odometer-ingestor, profile `euda`)
+  Caddyfile                   TLS termination, reverse proxy to homeguard:8080
+  .env.example                Template for infra/.env (git-ignored)
+  PODMAN-HANDOFF.md           Deployment status, open items, how to verify
+.containerignore              Build-context filter (the context is the repo root)
 ```
 
 ## iCal feed
@@ -180,6 +282,10 @@ Family Wall and NextCloud can subscribe to:
 http://your-server:8080/api/calendar/feed.ics
 ```
 The feed is refreshed every 6 hours and contains all active warranties and upcoming service dates.
+
+With Podman (§5) that URL keeps working while port 8080 is published. The HTTPS address
+`https://<SERVER_DOMAIN>/api/calendar/feed.ics` also works, but the subscribing client has
+to trust Caddy's root certificate.
 
 ## License
 

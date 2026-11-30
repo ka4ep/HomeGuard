@@ -13,7 +13,7 @@ Deployed on a home Linux server. Design aesthetic: family-friendly, not corporat
 | Frontend | Blazor WebAssembly (.NET 10), MudBlazor 9, PWA |
 | Backend | ASP.NET Core Minimal API, Entity Framework Core, SQLite |
 | Auth | FIDO2 / Passkeys (cookie-based, 401 on `/api/*`) |
-| Deployment | Podman + podman-compose, home Linux server |
+| Deployment | Podman + podman-compose + Caddy (TLS — passkeys/PWA need HTTPS), home Linux server |
 | Fonts | Plus Jakarta Sans — Regular (400), Medium (500), SemiBold (600) |
 | Blob storage | NextCloud via WebDAV (planned) |
 | Push | Web Push via VAPID (planned) |
@@ -228,10 +228,13 @@ Use `decimal?` for `MeterReading` — covers all cases without loss.
 - Warranty CRUD  
 - Timeline page with vis-timeline (being replaced — see `docs/timeline-spec.md`)
 - iCal feed endpoint
-- Podman deployment (Containerfile, podman-compose.yml, .env.example)
+- Podman deployment (Containerfile, podman-compose.yml, Caddyfile, .env.example, .containerignore)
+  — written and reviewed but **never started** (no podman on the dev machine); see
+  `infra/PODMAN-HANDOFF.md`
 
 ## What's In Progress
 
+- Podman readiness: remaining items and the first-run checklist are in `infra/PODMAN-HANDOFF.md`
 - Custom timeline component (replacing vis-timeline — see `docs/timeline-spec.md`)
 - `RecurringRule` entity and prediction engine (new)
 - `MeterReading` migration from `OdometerReading` (string → decimal)

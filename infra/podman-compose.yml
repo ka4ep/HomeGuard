@@ -60,7 +60,7 @@ services:
       Auth__ApiKey: "${HOMEGUARD_API_KEY}"
 
       # ── FIDO2 / Passkeys ──────────────────────────────────────────────
-      # ServerDomain — hostname без схемы и порта (RP ID, не IP), должен совпадать с Origin.
+      # ServerDomain — hostname без схемы и порта (RP ID; лучше имя, не IP), должен совпадать с Origin.
       # Origins — полные URL (схема + хост + порт), с которых открывается приложение.
       # Caddy на 443 → порт в origin не пишется. Если опубликовать Caddy на другом
       # порту (например 8443), origin должен быть "https://${SERVER_DOMAIN}:8443".
