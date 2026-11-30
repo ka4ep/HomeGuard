@@ -1,0 +1,30 @@
+# TLS-терминатор перед HomeGuard.
+#
+# Зачем он нужен: passkeys (WebAuthn), service worker (PWA) и Web Push работают только
+# в «безопасном контексте» — HTTPS или localhost. По http://<IP-сервера>:8080 браузеры
+# телефонов их не включат, войти не получится.
+#
+# SERVER_DOMAIN берётся из infra/.env (compose пробрасывает её в контейнер Caddy).
+# Это должно быть ИМЯ ХОСТА (homeguard.lan), не IP: оно же становится RP ID для
+# passkeys (Fido2__ServerDomain), а RP ID — это домен. Имя должно резолвиться на сервер на каждом
+# устройстве (запись в DNS роутера / Pi-hole / hosts).
+
+{$SERVER_DOMAIN} {
+	# Сертификат выпускает встроенный CA Caddy. Корневой сертификат нужно один раз
+	# установить на каждое устройство семьи (см. README, «Run with Podman»).
+	# Он лежит в томе caddy-data — не удаляй том, иначе CA сменится и сертификат
+	# придётся ставить на все устройства заново.
+	tls internal
+
+	# Альтернативы (замени строку tls выше):
+	#   • Свой домен + Let's Encrypt: убрать tls совсем (нужен публичный DNS и порт 80/443
+	#     доступен из интернета — для домашней сети обычно не подходит).
+	#   • Готовые файлы (Tailscale `tailscale cert`, mkcert и т.п.):
+	#       tls /certs/homeguard.crt /certs/homeguard.key
+	#     и смонтируй каталог с ними в контейнер caddy (volumes в podman-compose.yml).
+
+	# X-Forwarded-For/Proto/Host Caddy выставляет сам; приложение им верит благодаря
+	# ASPNETCORE_FORWARDEDHEADERS_ENABLED в podman-compose.yml.
+	# Сжатие не включаем: Blazor-ассеты опубликованы уже сжатыми (br/gz).
+	reverse_proxy homeguard:8080
+}

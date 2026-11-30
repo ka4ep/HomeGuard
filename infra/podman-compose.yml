@@ -1,10 +1,32 @@
-version: "3.8"
-
-# Использование:
-#   cp .env.example .env   # заполни ключи
-#   podman-compose up -d
+# Использование (подробно — README, раздел «Run with Podman»):
+#   cp .env.example .env                     # заполни SERVER_DOMAIN и ключи
+#   podman-compose up -d --build
+#   podman-compose --profile euda up -d      # + загрузчик одометра (опционально)
+#
+# Снаружи приложение открывается через Caddy: https://${SERVER_DOMAIN}.
+# Порты 80/443 в rootless-Podman по умолчанию привилегированные — см. README.
 
 services:
+  # ── TLS-терминатор (passkeys/PWA/Web Push требуют HTTPS) ──────────────
+  caddy:
+    image: docker.io/library/caddy:2
+    container_name: homeguard-caddy
+    restart: unless-stopped
+    depends_on:
+      - homeguard
+    ports:
+      - "80:80"      # редирект на HTTPS
+      - "443:443"
+    volumes:
+      # :Z — SELinux-метка для bind-mount (Fedora/RHEL); без SELinux игнорируется.
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro,Z
+      # caddy-data хранит корневой CA — не удалять, иначе сертификат придётся
+      # ставить на все устройства заново.
+      - caddy-data:/data
+      - caddy-config:/config
+    environment:
+      SERVER_DOMAIN: "${SERVER_DOMAIN}"
+
   homeguard:
     build:
       context: ..
@@ -13,14 +35,22 @@ services:
     container_name: homeguard
     restart: unless-stopped
     ports:
+      # Plain HTTP оставлен для подписчиков iCal-фида (NextCloud и т.п. по
+      # http://<сервер>:8080/api/calendar/feed.ics). Войти сюда по passkey нельзя
+      # (нет HTTPS) — для людей есть Caddy. Чтобы закрыть порт для сети и оставить
+      # только Caddy: "127.0.0.1:8080:8080" (или убрать секцию ports совсем).
       - "8080:8080"
     volumes:
+      # /app/data = SQLite + ключи Data Protection (/app/data/keys, см. Containerfile).
       - homeguard-data:/app/data
       - homeguard-blobs:/app/blobs
       - homeguard-logs:/app/logs
     environment:
       ASPNETCORE_ENVIRONMENT: Production
       ASPNETCORE_URLS: http://+:8080
+      # TLS заканчивается на Caddy: верим X-Forwarded-Proto/For, иначе сессионная
+      # кука не получит флаг Secure (CookieSecurePolicy.SameAsRequest).
+      ASPNETCORE_FORWARDEDHEADERS_ENABLED: "true"
 
       # ── База данных ───────────────────────────────────────────────────
       ConnectionStrings__DefaultConnection: "Data Source=/app/data/homeguard.db"
@@ -30,12 +60,15 @@ services:
       Auth__ApiKey: "${HOMEGUARD_API_KEY}"
 
       # ── FIDO2 / Passkeys ──────────────────────────────────────────────
-      # ServerDomain — hostname без схемы и порта, должен совпадать с Origin.
-      # Origins — полные URL (схема + хост + порт) с которых открывается приложение.
+      # ServerDomain — hostname без схемы и порта (RP ID, не IP), должен совпадать с Origin.
+      # Origins — полные URL (схема + хост + порт), с которых открывается приложение.
+      # Caddy на 443 → порт в origin не пишется. Если опубликовать Caddy на другом
+      # порту (например 8443), origin должен быть "https://${SERVER_DOMAIN}:8443".
+      # Смена SERVER_DOMAIN делает уже зарегистрированные passkeys непригодными
+      # (RP ID зашит в ключ) — см. README.
       Fido2__ServerDomain: "${SERVER_DOMAIN}"
       Fido2__ServerName: "HomeGuard"
-      Fido2__Origins__0: "http://${SERVER_DOMAIN}:8080"
-      # Fido2__Origins__1: "https://${SERVER_DOMAIN}"   # раскомментировать при HTTPS
+      Fido2__Origins__0: "https://${SERVER_DOMAIN}"
 
       # ── Web Push / VAPID ──────────────────────────────────────────────
       # Генерация: dotnet tool install -g webpush-keygen && webpush-keygen
@@ -63,9 +96,13 @@ services:
       # Для просмотра: podman exec homeguard ls /app/logs
 
   # ── Одометр из портала VW EU Data Act (Cupra) ─────────────────────────
+  # Опционально и по умолчанию НЕ запускается (profile "euda"): без EUDA_* в .env
+  # процесс завершается с кодом 2, а restart: unless-stopped гонял бы его по кругу.
+  # Включить:  podman-compose --profile euda up -d
   # Требует активной continuous-подписки на портале — см. tools/euda-ingestor/README.md.
-  # Отключить: podman-compose stop odometer-ingestor (или закомментировать сервис).
+  # Остановить: podman-compose --profile euda stop odometer-ingestor
   odometer-ingestor:
+    profiles: ["euda"]
     build:
       context: ../tools/euda-ingestor
       dockerfile: Containerfile
@@ -90,4 +127,6 @@ volumes:
   homeguard-data:
   homeguard-blobs:
   homeguard-logs:
+  caddy-data:
+  caddy-config:
   euda-ingestor-state:
