@@ -57,6 +57,10 @@ try
     // ── Auth: Passkey (FIDO2) + Cookie session ────────────────────────────
     builder.Services.AddPasskeyAuth(builder.Configuration);
 
+    // ── Data Protection: keep the cookie key ring across container re-creates ──
+    // Opt-in via DataProtection:KeysPath (set in the container image).
+    builder.Services.AddHomeGuardDataProtection(builder.Configuration);
+
     // ── Background services ───────────────────────────────────────────────
     builder.Services.AddHostedService<JobRunnerService>();
     builder.Services.AddHostedService<RecurringRuleMaterializationHostedService>();

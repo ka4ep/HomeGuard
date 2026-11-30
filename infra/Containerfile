@@ -53,6 +53,11 @@ RUN mkdir -p /app/data /app/blobs /app/logs
 
 COPY --from=publish /app/publish .
 
+# Ключи Data Protection (шифруют сессионную куку hg_session) лежат в томе /app/data.
+# Без этого каждое пересоздание контейнера (up -d --build) разлогинивает всех:
+# ключи по умолчанию живут в writable-слое контейнера. См. DataProtectionExtensions.cs.
+ENV DataProtection__KeysPath=/app/data/keys
+
 # Запускаем без root
 RUN adduser --disabled-password --gecos "" appuser \
     && chown -R appuser:appuser /app
