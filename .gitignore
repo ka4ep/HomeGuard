@@ -30,6 +30,15 @@ appsettings.*.json
 *.p12
 service-account.json
 
+# infra/.env holds the VAPID private key, the machine API key and portal/NextCloud
+# passwords. Only the template is tracked.
+.env
+.env.*
+!.env.example
+
+# Personal vehicle telemetry exported from the VW EU Data Act portal (contains the VIN).
+cardata/
+
 ## Logs
 *.log
 logs/

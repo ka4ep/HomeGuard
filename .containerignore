@@ -1,0 +1,51 @@
+# Build context for infra/Containerfile is the repo root (podman-compose: `context: ..`).
+# Podman reads .containerignore (and falls back to .dockerignore); patterns are relative
+# to the context root, `**/` matches at any depth.
+#
+# Two reasons this file matters:
+#  1. `COPY . .` in the Containerfile runs AFTER the in-container `dotnet restore`.
+#     A host bin/ or obj/ copied over it brings a project.assets.json that points at
+#     host paths (W:\..., C:\Program Files (x86)\...), and publish then trips over it.
+#  2. Everything not listed here is shipped to the builder: the .git history, the dev
+#     SQLite database, infra/.env with its secrets.
+
+# ── Host build output ────────────────────────────────────────────────────────
+**/bin
+**/obj
+**/wwwroot/_framework
+TestResults
+
+# ── Local data and secrets ───────────────────────────────────────────────────
+**/*.db
+**/*.db-shm
+**/*.db-wal
+**/logs
+**/.env
+**/.env.*
+**/*.user
+# Personal vehicle telemetry exported from the VW EU Data Act portal (VIN inside).
+cardata
+
+# ── VCS, editors, assistant tooling ──────────────────────────────────────────
+.git
+.github
+.vs
+.vscode
+.idea
+.claude
+.remember
+.impeccable
+graphify-out
+node_modules
+**/__pycache__
+
+# ── Not part of the Api image ────────────────────────────────────────────────
+# The image is `dotnet publish src/HomeGuard.Api`; tests are never built, and the
+# ingestor has its own context (../tools/euda-ingestor).
+tests
+tools
+package.json
+package-lock.json
+*.md
+*.html
+*.bat
