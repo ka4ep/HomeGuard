@@ -69,14 +69,20 @@ MILEAGE_VALUE_KEYS = {
     "69d437d3-7baa-38bc-b842-f5baf99ddade",  # mileage.value
     "75d65f00-5fa8-334a-826d-e73e91fe5c8d",  # mileage.value
     "41c0805c-43e5-313e-9dfb-356cb8d20f7c",  # mileage (flat, pre-MEB)
+    # Seen in a real one-time "all current data" delivery (2026-11); absent from
+    # the continuous data dictionary. Value is a string with unit suffix: "55747 km".
+    "b94a8f29-9457-3cf0-9582-fe9a22e4d761",  # mileage_km
 }
 MILEAGE_UNIT_KEYS = {
     "37fcab93-1d16-329f-b13c-844d244faa04",
     "aefcb497-c0eb-39d0-8a91-2b728fcb2b47",
     "bafabdff-671e-331f-825d-d193cd397c5d",
 }
-MILEAGE_FIELD_NAMES = {"mileage.value", "mileage"}
+MILEAGE_FIELD_NAMES = {"mileage.value", "mileage", "mileage_km"}
 MILEAGE_UNIT_FIELD_NAMES = {"mileage.unit"}
+
+# A mileage value is either a bare number ("55747") or number + unit ("55747 km").
+MILEAGE_VALUE_RE = re.compile(r"^\s*(\d+(?:[.,]\d+)?)\s*([A-Za-z]+)?\s*$")
 
 # The portal reports "no reading" as out-of-band integer sentinels, not omission.
 NUMERIC_SENTINELS = {2**16 - 1, 2**31 - 1, 2**32 - 1}
@@ -335,7 +341,8 @@ def extract_mileage(payload: dict, target_unit: str) -> tuple[float, date] | Non
     One dataset can carry several mileage slots from report snapshots that lag
     each other; the odometer is monotonic, so the highest non-sentinel value wins.
     """
-    values: list[float] = []
+    # (number, unit embedded in the value string or None, per-item timestamp or None)
+    readings: list[tuple[float, str | None, datetime | None]] = []
     unit_raw: str | None = None
     captured: list[datetime] = []
 
@@ -348,30 +355,56 @@ def extract_mileage(payload: dict, target_unit: str) -> tuple[float, date] | Non
             if isinstance(raw, str) and raw.strip():
                 unit_raw = raw.strip()
         elif name in MILEAGE_FIELD_NAMES or key in MILEAGE_VALUE_KEYS:
-            try:
-                v = float(str(raw).strip())
-            except (TypeError, ValueError):
+            match = MILEAGE_VALUE_RE.match(str(raw))
+            if not match:
                 continue
-            if v >= 0 and v not in NUMERIC_SENTINELS:
-                values.append(v)
+            v = float(match.group(1).replace(",", "."))
+            if v in NUMERIC_SENTINELS:
+                continue
+            embedded = DISTANCE_UNITS.get((match.group(2) or "").upper())
+            readings.append((v, embedded, _parse_timestamp(item.get("timestampUtc"))))
         elif name.rsplit(".", 1)[-1] in CAPTURED_TIME_SUFFIXES and isinstance(raw, str):
-            try:
-                captured.append(datetime.fromisoformat(raw.replace("Z", "+00:00")))
-            except ValueError:
-                pass
+            ts = _parse_timestamp(raw)
+            if ts:
+                captured.append(ts)
 
-    if not values:
+    if not readings:
         return None
 
-    value = max(values)
-    unit = DISTANCE_UNITS.get((unit_raw or "").upper(), "km")
-    if unit == "mi" and target_unit == "km":
-        value *= MI_PER_KM
-    elif unit == "km" and target_unit == "mi":
-        value /= MI_PER_KM
+    default_unit = DISTANCE_UNITS.get((unit_raw or "").upper(), "km")
 
-    reading_date = max(captured).date() if captured else datetime.now(timezone.utc).date()
-    return round(value, 1), reading_date
+    def in_target(v: float, unit: str | None) -> float:
+        unit = unit or default_unit
+        if unit == "mi" and target_unit == "km":
+            return v * MI_PER_KM
+        if unit == "km" and target_unit == "mi":
+            return v / MI_PER_KM
+        return v
+
+    # The odometer is monotonic: the highest value is the newest. Among equal
+    # values take the earliest timestamp (when the car actually reached it), so
+    # a parked car keeps the same reading date and the daily upsert stays stable.
+    best_value = max(in_target(v, u) for v, u, _ in readings)
+    stamps = [ts for v, u, ts in readings if ts and in_target(v, u) == best_value]
+    if stamps:
+        reading_date = min(stamps).date()
+    elif captured:
+        reading_date = max(captured).date()
+    else:
+        reading_date = datetime.now(timezone.utc).date()
+    return round(best_value, 1), reading_date
+
+
+def _parse_timestamp(raw: object) -> datetime | None:
+    """Portal timestamps come as '2026-11-16 14:55:50' or '2026-11-17T16:28:55.628Z'."""
+    if not isinstance(raw, str) or not raw.strip():
+        return None
+    try:
+        ts = datetime.fromisoformat(raw.strip().replace("Z", "+00:00"))
+    except ValueError:
+        return None
+    # Mixed naive/aware values can't be compared; the portal reports UTC throughout.
+    return ts if ts.tzinfo else ts.replace(tzinfo=timezone.utc)
 
 
 # ── HomeGuard client ──────────────────────────────────────────────────────────
