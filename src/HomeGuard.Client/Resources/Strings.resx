@@ -555,4 +555,11 @@
   <data name="Plan_SetUp" xml:space="preserve"><value>Set up payment plan</value></data>
   <data name="Plan_Total" xml:space="preserve"><value>Total over the plan</value></data>
   <data name="Plan_TotalCount" xml:space="preserve"><value>Instalments in total</value></data>
+  <data name="Home_ActivePayments" xml:space="preserve"><value>Active payments</value></data>
+  <data name="Home_MonthlyAverage" xml:space="preserve"><value>Per month on average: {0}</value></data>
+  <data name="Home_NextOn" xml:space="preserve"><value>next {0}</value></data>
+  <data name="Home_OverdueCount" xml:space="preserve"><value>Overdue: {0}</value></data>
+  <data name="Home_PayDay" xml:space="preserve"><value>Day {0} of the month</value></data>
+  <data name="Home_PaidOfTotal" xml:space="preserve"><value>Paid {0} of {1}</value></data>
+  <data name="Home_PaidOpenEnded" xml:space="preserve"><value>Instalments paid: {0}</value></data>
 </root>

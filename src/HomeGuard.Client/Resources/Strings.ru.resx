@@ -548,4 +548,11 @@
   <data name="Plan_SetUp" xml:space="preserve"><value>Задать план платежей</value></data>
   <data name="Plan_Total" xml:space="preserve"><value>Всего по графику</value></data>
   <data name="Plan_TotalCount" xml:space="preserve"><value>Платежей всего</value></data>
+  <data name="Home_ActivePayments" xml:space="preserve"><value>Действующие платежи</value></data>
+  <data name="Home_MonthlyAverage" xml:space="preserve"><value>В среднем в месяц: {0}</value></data>
+  <data name="Home_NextOn" xml:space="preserve"><value>следующий {0}</value></data>
+  <data name="Home_OverdueCount" xml:space="preserve"><value>Просрочено: {0}</value></data>
+  <data name="Home_PayDay" xml:space="preserve"><value>{0}-го числа</value></data>
+  <data name="Home_PaidOfTotal" xml:space="preserve"><value>Выплачено {0} из {1}</value></data>
+  <data name="Home_PaidOpenEnded" xml:space="preserve"><value>Выплачено платежей: {0}</value></data>
 </root>

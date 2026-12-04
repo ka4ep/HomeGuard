@@ -147,7 +147,7 @@ else
                                 {
                                     <MudStack Spacing="0">
                                         <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Service_Meter"]</MudText>
-                                        <MudText Typo="Typo.body2" Class="hg-tabular">@sr.MeterReading</MudText>
+                                        <MudText Typo="Typo.body2" Class="hg-tabular">@sr.MeterReading.Value.ToString("0.###")</MudText>
                                     </MudStack>
                                 }
                                 @if (sr.ServiceProvider is not null)

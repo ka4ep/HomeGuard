@@ -68,7 +68,7 @@ else
                         {
                             <MudStack Spacing="0">
                                 <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Service_Meter"]</MudText>
-                                <MudText Typo="Typo.body2">@sr.MeterReading @MeterUnit</MudText>
+                                <MudText Typo="Typo.body2">@sr.MeterReading.Value.ToString("0.###") @MeterUnit</MudText>
                             </MudStack>
                         }
                         @if (sr.ServiceProvider is not null)
@@ -252,7 +252,7 @@ else
         var parts = new List<string>();
         if (r.IntervalDays.HasValue)  parts.Add(L["Rule_IntervalDays", r.IntervalDays]);
         // MeterUnit — то, что ввёл пользователь ("km", "м³"), поэтому не переводится.
-        if (r.IntervalMeter.HasValue) parts.Add($"~{r.IntervalMeter} {MeterUnit}".Trim());
+        if (r.IntervalMeter.HasValue) parts.Add($"~{r.IntervalMeter:0.###} {MeterUnit}".Trim());
 
         return parts.Count == 0
             ? L["Rule_FromHistory"]
