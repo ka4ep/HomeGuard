@@ -315,6 +315,9 @@
   <data name="Login_ServerUnreachable" xml:space="preserve"><value>Could not reach the server.</value></data>
   <data name="Login_SignInWithPasskey" xml:space="preserve"><value>Sign in with a passkey</value></data>
   <data name="Login_Subtitle" xml:space="preserve"><value>Sign in with your passkey</value></data>
+  <data name="Session_CheckFailed" xml:space="preserve"><value>Could not check your sign-in: the server is unreachable or returned an error.</value></data>
+  <data name="Session_Checking" xml:space="preserve"><value>Checking sign-in…</value></data>
+  <data name="Session_Retry" xml:space="preserve"><value>Try again</value></data>
   <data name="Login_ThisDevice" xml:space="preserve"><value>This device (iPhone 16, work laptop…)</value></data>
   <data name="Login_ThisDevicePlaceholder" xml:space="preserve"><value>So you recognise it later</value></data>
   <data name="Login_YourName" xml:space="preserve"><value>Your name (Mum, Alex…)</value></data>
@@ -356,7 +359,7 @@
   <data name="Contract_Empty" xml:space="preserve"><value>No contracts yet. Insurance, subscriptions, loans and leases all live here.</value></data>
   <data name="Contract_EveryNMonths" xml:space="preserve"><value>every {0} months</value></data>
   <data name="Contract_Filter_All" xml:space="preserve"><value>All</value></data>
-  <data name="Contract_Household" xml:space="preserve"><value>Household</value></data>
+  <data name="Contract_Household" xml:space="preserve"><value>No equipment</value></data>
   <data name="Contract_KindLocked" xml:space="preserve"><value>Can't be changed after the contract is created</value></data>
   <data name="Contract_MonthlyTotal" xml:space="preserve"><value>Per month, all together</value></data>
   <data name="Contract_NoMatchFilter" xml:space="preserve"><value>Nothing of this kind yet.</value></data>
@@ -400,7 +403,7 @@
   <data name="Contract_NewStatus" xml:space="preserve"><value>New status</value></data>
   <data name="Contract_NextPayment" xml:space="preserve"><value>Next payment</value></data>
   <data name="Contract_NotFound" xml:space="preserve"><value>This contract no longer exists.</value></data>
-  <data name="Contract_OpeningNote" xml:space="preserve"><value>{0} instalments totalling {1} before {2} are recorded as one entry, not row by row.</value></data>
+  <data name="Contract_OpeningNote" xml:space="preserve"><value>Recorded as one entry before {2}: instalments — {0}, total {1}.</value></data>
   <data name="Contract_OverdueCount" xml:space="preserve"><value>Overdue payments: {0}</value></data>
   <data name="Contract_PaidSoFar" xml:space="preserve"><value>Paid so far</value></data>
   <data name="Contract_PayoffBy" xml:space="preserve"><value>Paid off by {0}</value></data>
@@ -464,7 +467,7 @@
   <data name="Revision_Count" xml:space="preserve"><value>Instalments from this date</value></data>
   <data name="Revision_CountHelp" xml:space="preserve"><value>How many payments the new terms cover. Leave empty if it runs until cancelled.</value></data>
   <data name="Contract_Principal" xml:space="preserve"><value>Loan amount</value></data>
-  <data name="Contract_PrincipalHelp" xml:space="preserve"><value>The amount owed at the first payment. For a loan that is already running, use "Already running" afterwards.</value></data>
+  <data name="Contract_PrincipalHelp" xml:space="preserve"><value>The amount originally borrowed, as of the first instalment.</value></data>
   <data name="Contract_Rate" xml:space="preserve"><value>Interest rate, % per year</value></data>
   <data name="Contract_RateHelp" xml:space="preserve"><value>Leave empty for an interest-free loan.</value></data>
   <data name="Contract_RatePerYear" xml:space="preserve"><value>{0} % per year</value></data>
@@ -535,7 +538,21 @@
   <data name="Payment_Kind" xml:space="preserve"><value>Kind</value></data>
   <data name="Payment_Reopen" xml:space="preserve"><value>Put it back in the schedule</value></data>
   <data name="Payment_ReopenHelp" xml:space="preserve"><value>Use this when it was marked paid by mistake — the totals go back to what they were.</value></data>
-  <data name="Session_CheckFailed" xml:space="preserve"><value>Could not check your sign-in: the server is unreachable or returned an error.</value></data>
-  <data name="Session_Checking" xml:space="preserve"><value>Checking sign-in…</value></data>
-  <data name="Session_Retry" xml:space="preserve"><value>Try again</value></data>
+  <data name="Contract_Equipment" xml:space="preserve"><value>Equipment it belongs to</value></data>
+  <data name="Contract_EquipmentHelp" xml:space="preserve"><value>Leave empty for a household-wide contract.</value></data>
+  <data name="Form_NotANumber" xml:space="preserve"><value>Enter a number, for example 19.08</value></data>
+  <data name="Plan_AlreadyPaid" xml:space="preserve"><value>Instalments already paid</value></data>
+  <data name="Plan_AlreadyPaidHelp" xml:space="preserve"><value>If payments have already started. They are kept as one entry.</value></data>
+  <data name="Plan_AmountOrSwitchOff" xml:space="preserve"><value>Enter the instalment, or switch off the payment schedule.</value></data>
+  <data name="Plan_AmountRequired" xml:space="preserve"><value>Enter the instalment.</value></data>
+  <data name="Plan_CountAndSum" xml:space="preserve"><value>{0}, {1} in total</value></data>
+  <data name="Plan_FirstDueHelp" xml:space="preserve"><value>The very first instalment. Empty: the contract start date.</value></data>
+  <data name="Plan_Paid" xml:space="preserve"><value>Already paid</value></data>
+  <data name="Plan_PaidExceedsCount" xml:space="preserve"><value>Paid instalments cannot exceed the total.</value></data>
+  <data name="Plan_Preview" xml:space="preserve"><value>What this gives</value></data>
+  <data name="Plan_SaveFailed" xml:space="preserve"><value>Could not save the payment plan.</value></data>
+  <data name="Plan_SavedWithoutPlan" xml:space="preserve"><value>The contract is saved, the payment plan is not. Set it up on the contract page.</value></data>
+  <data name="Plan_SetUp" xml:space="preserve"><value>Set up payment plan</value></data>
+  <data name="Plan_Total" xml:space="preserve"><value>Total over the plan</value></data>
+  <data name="Plan_TotalCount" xml:space="preserve"><value>Instalments in total</value></data>
 </root>

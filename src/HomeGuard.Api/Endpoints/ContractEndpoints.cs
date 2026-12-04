@@ -121,7 +121,8 @@ public static class ContractEndpoints
             var contract = await svc.UpdateAsync(new UpdateContractCommand(
                 id, req.Name, req.StartDate, req.EndDate, req.Provider, req.ContractNumber,
                 req.Renewal, req.CancellationNoticeDays, req.SummaryMarkdown, req.Notes,
-                req.CoverageAmount, req.Deductible, req.Tags), ct);
+                req.CoverageAmount, req.Deductible, req.Tags,
+                req.EquipmentId, ChangeEquipment: true), ct);
 
             return contract is null ? Results.NotFound() : Results.Ok(ContractDto.From(contract));
         }
@@ -396,7 +397,8 @@ public sealed record UpdateContractRequest(
     string? Notes = null,
     decimal? CoverageAmount = null,
     decimal? Deductible = null,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    Guid? EquipmentId = null);
 
 public sealed record SetContractStatusRequest(ContractStatus Status, string? Reason = null);
 public sealed record SetSummaryMarkdownRequest(string? SummaryMarkdown);

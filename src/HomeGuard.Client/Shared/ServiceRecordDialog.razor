@@ -38,12 +38,12 @@
                 <MudTextField @bind-Value="_form.ServiceProvider" Label=@(L["Service_Provider"]) />
             </MudItem>
             <MudItem xs="12" sm="3">
-                <MudNumericField @bind-Value="_form.Cost" Label=@(L["Service_Cost"]) Format="F2"
+                <DecimalField @bind-Value="_form.Cost" Label=@(L["Service_Cost"]) Format="0.00"
                                  Adornment="Adornment.Start" AdornmentText="€" />
             </MudItem>
             <MudItem xs="12" sm="3">
-                <MudNumericField @bind-Value="_form.MeterReading"
-                                 Label=@(MeterReadingLabel) />
+                <DecimalField @bind-Value="_form.MeterReading"
+                                 Label=@(MeterReadingLabel)  Format="0.###" />
             </MudItem>
             <MudItem xs="12">
                 <MudTextField @bind-Value="_form.Notes" Label=@(L["Form_Notes"])

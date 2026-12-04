@@ -69,7 +69,7 @@ else
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary">@L["Schedule_Extra"]</MudText>
                         }
-                        else if (entry.PrincipalPart is { } p && entry.InterestPart is { } i)
+                        else if (entry.PrincipalPart is { } p && entry.InterestPart is { } i && i > 0m)
                         {
                             <MudText Typo="Typo.caption" Color="Color.Secondary" Class="hg-tabular">
                                 @L["Schedule_Split", Money(p, entry.Currency ?? Currency), Money(i, entry.Currency ?? Currency)]

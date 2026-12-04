@@ -1,121 +1,38 @@
 @namespace HomeGuard.Client.Common
-@using System.Globalization
 @inject ContractApiClient Api
 @inject IStringLocalizer<Strings> L
 
 @*
-    Corrections append a revision, never edit the plan in place — so this dialog's real
-    job is to show what the change does before it is committed. The diff is computed from
-    the plan itself: instalment, interval, how many are left, when the last one falls.
+    Two jobs behind one menu entry. A contract with no plan yet gets the same questions as
+    a new one. A contract with a plan gets new terms from a date: corrections append a
+    revision, never edit the plan in place, so the point is to show what the change does
+    before it is committed.
 
     Interest is not previewed here: this dialog records new terms as given. The lump-sum
     case, where interest is what the decision turns on, has its own dialog.
 *@
 <MudDialog @bind-Visible="_visible" Options="_options">
-    <TitleContent>@L["Revision_Title"]</TitleContent>
+    <TitleContent>@L[Current is null ? "Plan_SetUp" : "Revision_Title"]</TitleContent>
     <DialogContent>
-        <MudGrid>
-            <MudItem xs="12" sm="6">
-                <MudSelect @bind-Value="_form.Reason" Label=@(L["Revision_Reason"])>
-                    @foreach (var reason in Reasons)
-                    {
-                        var label = L["RevisionReason_" + reason];
-                        <MudSelectItem Value="@reason">@label</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" sm="6">
-                <MudDatePicker @bind-Date="_form.EffectiveFromNullable"
-                               Label=@(L["Revision_EffectiveFrom"]) DateFormat="yyyy-MM-dd"
-                               HelperText=@(L["Revision_EffectiveHelp"]) />
-            </MudItem>
-
-            <MudItem xs="12" sm="4">
-                <MudNumericField @bind-Value="_form.InstallmentAmount" Format="F2"
-                                 Label=@(L["Contract_Installment"]) />
-            </MudItem>
-            <MudItem xs="12" sm="4">
-                <MudSelect @bind-Value="_form.IntervalMonths" Label=@(L["Contract_Interval"])>
-                    @foreach (var months in Intervals)
-                    {
-                        var label = IntervalLabel(months);
-                        <MudSelectItem Value="@months">@label</MudSelectItem>
-                    }
-                </MudSelect>
-            </MudItem>
-            <MudItem xs="12" sm="4">
-                <MudNumericField @bind-Value="_form.InstallmentCount" Min="1"
-                                 Label=@(L["Revision_Count"])
-                                 HelperText=@(L["Revision_CountHelp"]) />
-            </MudItem>
-
-            @if (IsLoanLike)
-            {
-                <MudItem xs="12" sm="6">
-                    <MudNumericField @bind-Value="_form.RemainingPrincipal" Format="F2" Min="0"
-                                     Label=@(L["Revision_Principal"])
-                                     HelperText=@(L["Revision_PrincipalHelp"]) />
-                </MudItem>
-                <MudItem xs="12" sm="6">
-                    <MudNumericField @bind-Value="_form.InterestRatePercent" Format="F2" Min="0"
-                                     Label=@(L["Contract_Rate"]) HelperText=@(L["Contract_RateHelp"]) />
-                </MudItem>
-
-                @if (Kind == ContractKind.Lease)
+        @if (Current is not null)
+        {
+            <MudSelect @bind-Value="_form.Reason" Label=@(L["Revision_Reason"]) Class="mb-3">
+                @foreach (var reason in Reasons)
                 {
-                    <MudItem xs="12" sm="6">
-                        <MudNumericField @bind-Value="_form.ResidualAmount" Format="F2" Min="0"
-                                         Label=@(L["Contract_Residual"]) />
-                    </MudItem>
-                    <MudItem xs="12" sm="6">
-                        <MudDatePicker @bind-Date="_form.ResidualDueDateNullable" Clearable="true"
-                                       Label=@(L["Contract_ResidualDue"]) DateFormat="yyyy-MM-dd" />
-                    </MudItem>
+                    var label = L["RevisionReason_" + reason];
+                    <MudSelectItem Value="@reason">@label</MudSelectItem>
                 }
-            }
+            </MudSelect>
+        }
 
-            <MudItem xs="12">
-                <MudTextField @bind-Value="_form.Note" Label=@(L["Form_Notes"]) />
-            </MudItem>
-        </MudGrid>
+        <PlanEditor Model="_form" Kind="Kind" Currency="@Currency" StartDate="StartDate"
+                    Current="Current" InstallmentsRemaining="InstallmentsRemaining"
+                    Changed="StateHasChanged" />
 
-        @* ── было → станет ────────────────────────────────────────────────── *@
-        <MudPaper Elevation="0" Class="mt-4 pa-3"
-                  Style="background:var(--hg-bg-raised); border-radius:var(--hg-radius-md)">
-            <MudText Typo="Typo.subtitle2" Class="mb-2">@L["Revision_Preview"]</MudText>
-
-            <MudSimpleTable Dense="true" Elevation="0" Style="background:transparent">
-                <thead>
-                    <tr>
-                        <th></th>
-                        <th style="text-align:right">@L["Revision_Before"]</th>
-                        <th style="text-align:right">@L["Revision_After"]</th>
-                    </tr>
-                </thead>
-                <tbody>
-                    @foreach (var row in PreviewRows)
-                    {
-                        <tr>
-                            <td>@row.Label</td>
-                            <td class="hg-tabular" style="text-align:right; color:var(--hg-text-muted)">
-                                @row.Before
-                            </td>
-                            <td class="hg-tabular" style="text-align:right; font-weight:600;
-                                       @(row.Changed ? "color:var(--hg-money)" : "")">
-                                @row.After
-                            </td>
-                        </tr>
-                    }
-                </tbody>
-            </MudSimpleTable>
-
-            @if (Current?.InstallmentCount is null && _form.InstallmentCount is null)
-            {
-                <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
-                    @L["Revision_OpenEndedNote"]
-                </MudText>
-            }
-        </MudPaper>
+        @if (Current is not null)
+        {
+            <MudTextField @bind-Value="_form.Note" Label=@(L["Form_Notes"]) Class="mt-3" />
+        }
 
         @if (_error is not null)
         {
@@ -127,7 +44,7 @@
         <MudButton Color="Color.Primary" Variant="Variant.Filled"
                    OnClick="SaveAsync"
                    Disabled="@(_saving || _form.InstallmentAmount is null)">
-            @L["Revision_Commit"]
+            @(Current is null ? L["Common_Save"] : L["Revision_Commit"])
         </MudButton>
     </DialogActions>
 </MudDialog>
@@ -135,21 +52,25 @@
 @code {
     [Parameter, EditorRequired] public Guid ContractId { get; set; }
     [Parameter, EditorRequired] public string Currency { get; set; } = "EUR";
+    [Parameter] public ContractKind Kind { get; set; }
+    [Parameter] public DateOnly StartDate { get; set; }
 
-    /// <summary>The revision in force — the left column of the diff.</summary>
+    /// <summary>The revision in force; null when there is no plan yet.</summary>
     [Parameter] public PlanRevisionDto? Current { get; set; }
+
+    /// <summary>What was recorded as paid before tracking began.</summary>
+    [Parameter] public OpeningPositionDto? Opening { get; set; }
 
     /// <summary>How many instalments the plan in force still has to run.</summary>
     [Parameter] public int? InstallmentsRemaining { get; set; }
+
+    /// <summary>New terms normally start with the next instalment, not on the day they are typed in.</summary>
+    [Parameter] public DateOnly? NextDueDate { get; set; }
 
     /// <summary>What is owed now, worked out from the payments — the honest starting point for a new principal.</summary>
     [Parameter] public decimal? CurrentBalance { get; set; }
 
     [Parameter] public EventCallback OnSaved { get; set; }
-
-    [Parameter] public ContractKind Kind { get; set; }
-
-    private bool IsLoanLike => Kind is ContractKind.Loan or ContractKind.Lease;
 
     // A lump sum has its own dialog, which records the payment and the revision together;
     // offering it here as well would let the two halves be entered separately and disagree.
@@ -157,62 +78,98 @@
         [RevisionReason.PriceChange, RevisionReason.TermChange,
          RevisionReason.AddOn, RevisionReason.Pause, RevisionReason.Correction];
 
-    private static readonly int[] Intervals = [1, 3, 6, 12];
-
     private readonly DialogOptions _options = new() { MaxWidth = MaxWidth.Medium, FullWidth = true };
 
     private bool _visible;
     private bool _saving;
     private string? _error;
-    private RevisionFormModel _form = new();
+    private PlanFormModel _form = new();
 
     public void Open()
     {
         _error = null;
-        _form = new RevisionFormModel
-        {
-            InstallmentAmount = Current?.EffectiveInstallment,
-            IntervalMonths    = Current?.IntervalMonths ?? 1,
-            // A revision counts its instalments from its own first date, so what is left —
-            // not what the old plan started with — is the number to carry forward.
-            InstallmentCount  = Current?.InstallmentCount is null
-                ? null
-                : InstallmentsRemaining ?? Current.InstallmentCount,
-            RemainingPrincipal  = CurrentBalance ?? Current?.RemainingPrincipal,
-            InterestRatePercent = Current?.AnnualInterestRate * 100m,
-            ResidualAmount      = Current?.ResidualAmount,
-            ResidualDueDateNullable = Current?.ResidualDueDate?.ToDateTime(TimeOnly.MinValue),
-        };
+        _form = Current is null ? FirstPlan() : NewTerms(Current);
         _visible = true;
         StateHasChanged();
     }
 
+    /// <summary>Starts from whatever the opening position already says, so it is not typed twice.</summary>
+    private PlanFormModel FirstPlan()
+    {
+        var form = new PlanFormModel { FirstDateNullable = StartDate.ToDateTime(TimeOnly.MinValue) };
+        if (Opening is not { InstallmentsPaid: > 0 } opening) return form;
+
+        form.AlreadyPaid = opening.InstallmentsPaid;
+        if (opening.AmountPaid <= 0m) return form;
+
+        var amount = Math.Round(opening.AmountPaid / opening.InstallmentsPaid, 2);
+        form.InstallmentAmount = amount;
+        // The balance gives the count only when it divides into whole instalments.
+        if (opening.RemainingBalance is { } left && amount > 0m && left % amount == 0m)
+            form.InstallmentCount = opening.InstallmentsPaid + (int)(left / amount);
+        return form;
+    }
+
+    private PlanFormModel NewTerms(PlanRevisionDto current) => new()
+    {
+        InstallmentAmount = current.EffectiveInstallment,
+        IntervalMonths    = current.IntervalMonths,
+        // A revision counts its instalments from its own first date, so what is left —
+        // not what the old plan started with — is the number to carry forward.
+        InstallmentCount  = current.InstallmentCount is null
+            ? null
+            : InstallmentsRemaining ?? current.InstallmentCount,
+        FirstDateNullable   = (NextDueDate ?? DateOnly.FromDateTime(DateTime.Today)).ToDateTime(TimeOnly.MinValue),
+        Principal           = CurrentBalance ?? current.RemainingPrincipal,
+        InterestRatePercent = current.AnnualInterestRate * 100m,
+        ResidualAmount      = current.ResidualAmount,
+        ResidualDueDateNullable = current.ResidualDueDate?.ToDateTime(TimeOnly.MinValue),
+    };
+
     private async Task SaveAsync()
     {
+        _error = null;
+        if (Current is null && _form.Problem() is { } problem)
+        {
+            _error = L[problem];
+            return;
+        }
         if (_form.InstallmentAmount is not { } amount) return;
 
         _saving = true;
-        _error  = null;
         try
         {
-            var result = await Api.AddRevisionAsync(ContractId, new AddRevisionDto(
-                EffectiveFrom:     _form.EffectiveFrom,
-                Reason:            _form.Reason,
-                FirstDueDate:      _form.EffectiveFrom,
-                IntervalMonths:    _form.IntervalMonths,
-                InstallmentAmount: amount,
-                InstallmentCount:  _form.InstallmentCount,
-                RemainingPrincipal: IsLoanLike ? _form.RemainingPrincipal : null,
-                AnnualInterestRate: IsLoanLike ? _form.AnnualInterestRate : null,
-                ResidualAmount:     Kind == ContractKind.Lease ? _form.ResidualAmount : null,
-                ResidualDueDate:    Kind == ContractKind.Lease ? _form.ResidualDueDate : null,
-                Note:              _form.Note));
-
-            if (result is null)
+            if (Current is null)
             {
-                // Сервер отказывает, если ревизия начинается раньше действующей.
-                _error = L["Revision_TooEarly"];
-                return;
+                if (!await Api.SaveFirstPlanAsync(ContractId, Kind, _form, StartDate, Opening))
+                {
+                    _error = L["Plan_SaveFailed"];
+                    return;
+                }
+            }
+            else
+            {
+                var loanLike = Kind is ContractKind.Loan or ContractKind.Lease;
+                var from     = _form.FirstDate(DateOnly.FromDateTime(DateTime.Today));
+                var result = await Api.AddRevisionAsync(ContractId, new AddRevisionDto(
+                    EffectiveFrom:      from,
+                    Reason:             _form.Reason,
+                    FirstDueDate:       from,
+                    IntervalMonths:     _form.IntervalMonths,
+                    InstallmentAmount:  amount,
+                    InstallmentCount:   _form.InstallmentCount,
+                    RemainingPrincipal: loanLike ? _form.Principal : null,
+                    AnnualInterestRate: loanLike ? _form.AnnualInterestRate : null,
+                    ResidualAmount:     Kind == ContractKind.Lease ? _form.ResidualAmount : null,
+                    ResidualDueDate:    Kind == ContractKind.Lease ? _form.ResidualDueDate : null,
+                    Note:               _form.Note));
+
+                if (result is null)
+                {
+                    // Сервер отказывает, если ревизия начинается раньше действующей.
+                    _error = L["Revision_TooEarly"];
+                    return;
+                }
             }
 
             _visible = false;
@@ -223,71 +180,4 @@
             _saving = false;
         }
     }
-
-    // ── Preview ──────────────────────────────────────────────────────────────
-
-    private sealed record PreviewRow(string Label, string Before, string After, bool Changed);
-
-    private IEnumerable<PreviewRow> PreviewRows
-    {
-        get
-        {
-            var beforeAmount = Current?.EffectiveInstallment;
-            var afterAmount  = _form.InstallmentAmount;
-
-            yield return new PreviewRow(
-                L["Contract_Installment"],
-                beforeAmount is { } b ? Money(b) : "—",
-                afterAmount  is { } a ? Money(a) : "—",
-                beforeAmount != afterAmount);
-
-            yield return new PreviewRow(
-                L["Contract_Interval"],
-                Current is null ? "—" : IntervalLabel(Current.IntervalMonths),
-                IntervalLabel(_form.IntervalMonths),
-                Current?.IntervalMonths != _form.IntervalMonths);
-
-            var beforeLeft = Current?.InstallmentCount is null ? null : InstallmentsRemaining ?? Current.InstallmentCount;
-            var afterLeft  = _form.InstallmentCount;
-
-            yield return new PreviewRow(
-                L["Revision_Remaining"],
-                beforeLeft?.ToString(CultureInfo.CurrentCulture) ?? "∞",
-                afterLeft?.ToString(CultureInfo.CurrentCulture) ?? "∞",
-                beforeLeft != afterLeft);
-
-            yield return new PreviewRow(
-                L["Revision_LastDue"],
-                Current is { InstallmentCount: { } total }
-                    ? Current.FirstDueDate.AddMonths((total - 1) * Current.IntervalMonths)
-                          .ToString("d", CultureInfo.CurrentCulture)
-                    : "—",
-                LastDue(_form.InstallmentCount, _form.IntervalMonths),
-                true);
-
-            // Итог считается только когда известно и число платежей, и сумма — иначе
-            // это было бы придуманное число.
-            var beforeTotal = beforeLeft is { } bl && beforeAmount is { } ba ? bl * ba : (decimal?)null;
-            var afterTotal  = afterLeft  is { } al && afterAmount  is { } aa ? al * aa : (decimal?)null;
-
-            yield return new PreviewRow(
-                L["Revision_RemainingTotal"],
-                beforeTotal is { } bt ? Money(bt) : "—",
-                afterTotal  is { } at ? Money(at) : "—",
-                beforeTotal != afterTotal);
-        }
-    }
-
-    private string LastDue(int? count, int intervalMonths)
-    {
-        if (count is not { } remaining || remaining < 1) return "—";
-
-        var last = _form.EffectiveFrom.AddMonths((remaining - 1) * intervalMonths);
-        return last.ToString("d", CultureInfo.CurrentCulture);
-    }
-
-    private string IntervalLabel(int months) => ContractFormat.IntervalLabel(L, months);
-
-    private string Money(decimal amount)
-        => $"{amount.ToString("N2", CultureInfo.CurrentCulture)} {ContractFormat.CurrencySymbol(Currency)}";
 }

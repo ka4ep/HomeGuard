@@ -166,31 +166,14 @@ public sealed class ContractFormModel
     /// The first plan revision, entered on the same screen as the contract. Splitting it
     /// into a second dialog would mean a contract can exist with no idea what it costs.
     /// </summary>
-    public bool     HasPlan           { get; set; } = true;
-    public decimal? InstallmentAmount { get; set; }
-    public int      IntervalMonths    { get; set; } = 1;
-    public int?     InstallmentCount  { get; set; }
-    public DateTime? FirstDueDateNullable { get; set; } = DateTime.Today;
-
-    // Loans and leases only.
-    public decimal?  LoanPrincipal       { get; set; }
-    public decimal?  InterestRatePercent { get; set; }
-    public decimal?  ResidualAmount      { get; set; }
-    public DateTime? ResidualDueDateNullable { get; set; }
-
-    public decimal? AnnualInterestRate => InterestRatePercent / 100m;
-
-    public DateOnly? ResidualDueDate
-        => ResidualDueDateNullable is { } d ? DateOnly.FromDateTime(d) : null;
+    public bool          HasPlan { get; set; } = true;
+    public PlanFormModel Plan    { get; set; } = new();
 
     public DateOnly StartDate
         => StartDateNullable is { } d ? DateOnly.FromDateTime(d) : DateOnly.FromDateTime(DateTime.Today);
 
     public DateOnly? EndDate
         => EndDateNullable is { } d ? DateOnly.FromDateTime(d) : null;
-
-    public DateOnly FirstDueDate
-        => FirstDueDateNullable is { } d ? DateOnly.FromDateTime(d) : StartDate;
 
     public IReadOnlyList<string> TagList
         => Tags.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries);
@@ -200,34 +183,56 @@ public sealed class OpeningFormModel
 {
     public DateTime? AsOfDateNullable { get; set; } = DateTime.Today;
     public int       InstallmentsPaid { get; set; }
-    public decimal   AmountPaid       { get; set; }
+    public decimal?  AmountPaid       { get; set; }
     public decimal?  RemainingBalance { get; set; }
 
     public DateOnly AsOfDate
         => AsOfDateNullable is { } d ? DateOnly.FromDateTime(d) : DateOnly.FromDateTime(DateTime.Today);
 }
 
-public sealed class RevisionFormModel
+// ── Payment plan ─────────────────────────────────────────────────────────────
+
+/// <summary>
+/// The terms of a plan, shared by "new contract", "set up plan" and "change plan" so that
+/// all three ask the same questions and show the same working.
+/// </summary>
+public sealed class PlanFormModel
 {
-    public RevisionReason Reason         { get; set; } = RevisionReason.PriceChange;
-    public decimal?       InstallmentAmount { get; set; }
-    public int            IntervalMonths { get; set; } = 1;
-    public int?           InstallmentCount { get; set; }
-    public string?        Note           { get; set; }
+    public decimal? InstallmentAmount { get; set; }
+    public int      IntervalMonths    { get; set; } = 1;
+
+    /// <summary>A new plan: all instalments. A change: those the new terms cover. Null is open-ended.</summary>
+    public int?     InstallmentCount  { get; set; }
+
+    /// <summary>A new plan: the very first instalment. A change: the date the new terms start.</summary>
+    public DateTime? FirstDateNullable { get; set; }
+
+    /// <summary>New plans only: instalments paid before anyone started recording.</summary>
+    public int? AlreadyPaid { get; set; }
 
     // Loans and leases only.
-    public decimal?  RemainingPrincipal  { get; set; }
+    public decimal?  Principal           { get; set; }
     public decimal?  InterestRatePercent { get; set; }
     public decimal?  ResidualAmount      { get; set; }
     public DateTime? ResidualDueDateNullable { get; set; }
+
+    // Changes only.
+    public RevisionReason Reason { get; set; } = RevisionReason.PriceChange;
+    public string?        Note   { get; set; }
 
     public decimal? AnnualInterestRate => InterestRatePercent / 100m;
 
     public DateOnly? ResidualDueDate
         => ResidualDueDateNullable is { } d ? DateOnly.FromDateTime(d) : null;
 
-    public DateTime? EffectiveFromNullable { get; set; } = DateTime.Today;
+    public DateOnly FirstDate(DateOnly fallback)
+        => FirstDateNullable is { } d ? DateOnly.FromDateTime(d) : fallback;
 
-    public DateOnly EffectiveFrom
-        => EffectiveFromNullable is { } d ? DateOnly.FromDateTime(d) : DateOnly.FromDateTime(DateTime.Today);
+    /// <summary>The resource key of what is wrong with a new plan, or null when it can be saved.</summary>
+    public string? Problem()
+    {
+        if (InstallmentAmount is not > 0m) return "Plan_AmountRequired";
+        if (InstallmentCount is { } count && AlreadyPaid > count) return "Plan_PaidExceedsCount";
+        return null;
+    }
 }

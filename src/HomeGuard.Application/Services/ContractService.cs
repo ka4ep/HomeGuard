@@ -39,7 +39,10 @@ public sealed record UpdateContractCommand(
     string? Notes = null,
     decimal? CoverageAmount = null,
     decimal? Deductible = null,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    Guid? EquipmentId = null,
+    // Set by callers that send the link; an older queued edit without it must not detach.
+    bool ChangeEquipment = false);
 
 public sealed record AddRevisionCommand(
     Guid ContractId,
@@ -275,6 +278,8 @@ public sealed class ContractService
             coverageAmount:         cmd.CoverageAmount,
             deductible:             cmd.Deductible,
             tags:                   cmd.Tags);
+
+        if (cmd.ChangeEquipment) contract.AttachToEquipment(cmd.EquipmentId);
 
         await _uow.SaveChangesAsync(ct);
         return contract;
