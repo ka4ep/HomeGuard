@@ -1,3 +1,4 @@
+using HomeGuard.Domain.Common;
 using HomeGuard.Domain.Entities;
 using HomeGuard.Domain.Enums;
 using HomeGuard.Infrastructure.Notifications;
@@ -365,6 +366,19 @@ public sealed class HomeGuardDbContext : DbContext
             e.Property(x => x.Auth).HasMaxLength(1000).IsRequired();
             e.HasIndex(x => x.UserId);
         });
+
+        // ── Keys ──────────────────────────────────────────────────────────────
+        // Entity assigns its own id (UUID v7). Without saying so, EF assumes it generates
+        // Guid keys, so a child added to an already tracked parent — a plan revision, a
+        // payment, a passkey — arrives with a key, is taken for an existing row, and is
+        // saved as an UPDATE that matches nothing.
+        foreach (var type in modelBuilder.Model.GetEntityTypes()
+                     .Select(t => t.ClrType)
+                     .Where(t => t.IsSubclassOf(typeof(Entity)))
+                     .ToList())
+        {
+            modelBuilder.Entity(type).Property(nameof(Entity.Id)).ValueGeneratedNever();
+        }
     }
 }
 

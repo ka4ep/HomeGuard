@@ -286,7 +286,8 @@ public sealed class ContractRepository : RepositoryBase<Contract>, IContractRepo
         Guid? equipmentId = null,
         CancellationToken ct = default)
     {
-        var query = Set.AsQueryable();
+        // The list shows each contract's current instalment, which lives on its revisions.
+        var query = Set.Include(c => c.Revisions).ThenInclude(r => r.Adjustments).AsQueryable();
 
         if (kind        is { } k) query = query.Where(c => c.Kind == k);
         if (status      is { } s) query = query.Where(c => c.Status == s);
@@ -321,6 +322,7 @@ public sealed class ContractRepository : RepositoryBase<Contract>, IContractRepo
         // filtering happens in memory — the same trade-off WarrantyRepository makes, and
         // for the same reason: a household has dozens of these, not millions.
         var all = await Set
+            .Include(c => c.Revisions).ThenInclude(r => r.Adjustments)
             .Where(c => c.Status == ContractStatus.Active && c.EndDate != null)
             .ToListAsync(ct);
 
