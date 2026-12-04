@@ -535,4 +535,7 @@
   <data name="Payment_Kind" xml:space="preserve"><value>Kind</value></data>
   <data name="Payment_Reopen" xml:space="preserve"><value>Put it back in the schedule</value></data>
   <data name="Payment_ReopenHelp" xml:space="preserve"><value>Use this when it was marked paid by mistake — the totals go back to what they were.</value></data>
+  <data name="Session_CheckFailed" xml:space="preserve"><value>Could not check your sign-in: the server is unreachable or returned an error.</value></data>
+  <data name="Session_Checking" xml:space="preserve"><value>Checking sign-in…</value></data>
+  <data name="Session_Retry" xml:space="preserve"><value>Try again</value></data>
 </root>

@@ -528,4 +528,7 @@
   <data name="Payment_Kind" xml:space="preserve"><value>Тип</value></data>
   <data name="Payment_Reopen" xml:space="preserve"><value>Вернуть в график</value></data>
   <data name="Payment_ReopenHelp" xml:space="preserve"><value>Если отметили оплату по ошибке — итоги вернутся к прежним.</value></data>
+  <data name="Session_CheckFailed" xml:space="preserve"><value>Не удалось проверить вход: сервер недоступен или вернул ошибку.</value></data>
+  <data name="Session_Checking" xml:space="preserve"><value>Проверяем вход…</value></data>
+  <data name="Session_Retry" xml:space="preserve"><value>Повторить</value></data>
 </root>
