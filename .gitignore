@@ -41,3 +41,6 @@ desktop.ini
 
 ## Blazor WASM
 wwwroot/_framework/
+
+## Stray npm installs: the app does not use Node
+node_modules/
