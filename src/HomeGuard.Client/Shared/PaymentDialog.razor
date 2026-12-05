@@ -16,7 +16,7 @@
                                DateFormat="yyyy-MM-dd" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudNumericField @bind-Value="_amountDue" Format="F2" Label=@(L["Payment_Amount"]) />
+                <DecimalField @bind-Value="_amountDue" Label=@(L["Payment_Amount"]) />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudSelect @bind-Value="_kind" Label=@(L["Payment_Kind"])>
@@ -72,7 +72,7 @@
 
     private Guid _paymentId;
     private DateTime? _dueDateNullable;
-    private decimal _amountDue;
+    private decimal? _amountDue;
     private PaymentKind _kind = PaymentKind.Scheduled;
     private string? _note;
 
@@ -98,8 +98,10 @@
                 ? DateOnly.FromDateTime(d)
                 : DateOnly.FromDateTime(DateTime.Today);
 
+            if (_amountDue is not { } amount) return;
+
             await Api.UpdatePaymentAsync(_paymentId,
-                new UpdatePaymentDto(due, _amountDue, _kind, _note, _reopen));
+                new UpdatePaymentDto(due, amount, _kind, _note, _reopen));
 
             _visible = false;
             await OnSaved.InvokeAsync();

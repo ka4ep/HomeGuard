@@ -47,7 +47,7 @@
                 <MudTextField @bind-Value="_form.ContractNumber" Label=@(L["Warranty_ContractNumber"]) />
             </MudItem>
             <MudItem xs="12" sm="4">
-                <MudNumericField @bind-Value="_form.Cost" Label="@L["Warranty_Cost"]" Format="F2"
+                <DecimalField @bind-Value="_form.Cost" Label="@L["Warranty_Cost"]" Format="0.00"
                                  Adornment="Adornment.Start" AdornmentText="€" />
             </MudItem>
             <MudItem xs="12">

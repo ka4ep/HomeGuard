@@ -224,7 +224,7 @@ public sealed class ICalFeedGenerator
         if (sr.Cost.HasValue)
             parts.Add($"Cost: {sr.Cost:F2}");
         if (sr.MeterReading.HasValue)
-            parts.Add($"Meter reading: {sr.MeterReading}");
+            parts.Add($"Meter reading: {sr.MeterReading:0.###}");
         if (!string.IsNullOrWhiteSpace(sr.Notes))
             parts.Add(sr.Notes);
         return string.Join("\n", parts);

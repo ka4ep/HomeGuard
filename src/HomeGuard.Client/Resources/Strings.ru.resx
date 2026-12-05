@@ -308,6 +308,9 @@
   <data name="Login_ServerUnreachable" xml:space="preserve"><value>Не удалось связаться с сервером.</value></data>
   <data name="Login_SignInWithPasskey" xml:space="preserve"><value>Войти по ключу</value></data>
   <data name="Login_Subtitle" xml:space="preserve"><value>Вход по ключу доступа</value></data>
+  <data name="Session_CheckFailed" xml:space="preserve"><value>Не удалось проверить вход: сервер недоступен или вернул ошибку.</value></data>
+  <data name="Session_Checking" xml:space="preserve"><value>Проверяем вход…</value></data>
+  <data name="Session_Retry" xml:space="preserve"><value>Повторить</value></data>
   <data name="Login_ThisDevice" xml:space="preserve"><value>Это устройство (iPhone 16, рабочий ноутбук…)</value></data>
   <data name="Login_ThisDevicePlaceholder" xml:space="preserve"><value>Чтобы потом узнать его в списке</value></data>
   <data name="Login_YourName" xml:space="preserve"><value>Ваше имя (Мама, Алекс…)</value></data>
@@ -349,7 +352,7 @@
   <data name="Contract_Empty" xml:space="preserve"><value>Договоров пока нет. Сюда попадают страховки, подписки, кредиты и лизинг.</value></data>
   <data name="Contract_EveryNMonths" xml:space="preserve"><value>раз в {0} мес.</value></data>
   <data name="Contract_Filter_All" xml:space="preserve"><value>Все</value></data>
-  <data name="Contract_Household" xml:space="preserve"><value>Дом</value></data>
+  <data name="Contract_Household" xml:space="preserve"><value>Без техники</value></data>
   <data name="Contract_KindLocked" xml:space="preserve"><value>Нельзя изменить после создания договора</value></data>
   <data name="Contract_MonthlyTotal" xml:space="preserve"><value>В месяц, всё вместе</value></data>
   <data name="Contract_NoMatchFilter" xml:space="preserve"><value>Такого пока нет.</value></data>
@@ -393,7 +396,7 @@
   <data name="Contract_NewStatus" xml:space="preserve"><value>Новый статус</value></data>
   <data name="Contract_NextPayment" xml:space="preserve"><value>Следующий платёж</value></data>
   <data name="Contract_NotFound" xml:space="preserve"><value>Такого договора больше нет.</value></data>
-  <data name="Contract_OpeningNote" xml:space="preserve"><value>{0} платежей на {1} до {2} учтены одной записью, а не построчно.</value></data>
+  <data name="Contract_OpeningNote" xml:space="preserve"><value>До {2} учтено одной записью: платежей — {0}, на сумму {1}.</value></data>
   <data name="Contract_OverdueCount" xml:space="preserve"><value>Просроченных платежей: {0}</value></data>
   <data name="Contract_PaidSoFar" xml:space="preserve"><value>Выплачено</value></data>
   <data name="Contract_PayoffBy" xml:space="preserve"><value>Погашение к {0}</value></data>
@@ -457,7 +460,7 @@
   <data name="Revision_Count" xml:space="preserve"><value>Взносов с этой даты</value></data>
   <data name="Revision_CountHelp" xml:space="preserve"><value>Сколько платежей охватывают новые условия. Оставьте пустым, если идёт до отмены.</value></data>
   <data name="Contract_Principal" xml:space="preserve"><value>Сумма кредита</value></data>
-  <data name="Contract_PrincipalHelp" xml:space="preserve"><value>Сколько нужно вернуть к первому платежу. Если кредит уже идёт, потом задайте «Договор шёл и до этого».</value></data>
+  <data name="Contract_PrincipalHelp" xml:space="preserve"><value>Сколько было взято изначально, к первому платежу.</value></data>
   <data name="Contract_Rate" xml:space="preserve"><value>Процентная ставка, % годовых</value></data>
   <data name="Contract_RateHelp" xml:space="preserve"><value>Оставьте пустым, если кредит без процентов.</value></data>
   <data name="Contract_RatePerYear" xml:space="preserve"><value>{0} % годовых</value></data>
@@ -528,4 +531,28 @@
   <data name="Payment_Kind" xml:space="preserve"><value>Тип</value></data>
   <data name="Payment_Reopen" xml:space="preserve"><value>Вернуть в график</value></data>
   <data name="Payment_ReopenHelp" xml:space="preserve"><value>Если отметили оплату по ошибке — итоги вернутся к прежним.</value></data>
+  <data name="Contract_Equipment" xml:space="preserve"><value>К какой технике относится</value></data>
+  <data name="Contract_EquipmentHelp" xml:space="preserve"><value>Пусто — общий договор, без техники.</value></data>
+  <data name="Form_NotANumber" xml:space="preserve"><value>Нужно число, например 19,08</value></data>
+  <data name="Plan_AlreadyPaid" xml:space="preserve"><value>Уже оплачено платежей</value></data>
+  <data name="Plan_AlreadyPaidHelp" xml:space="preserve"><value>Если платежи уже идут. Они учтутся одной записью.</value></data>
+  <data name="Plan_AmountOrSwitchOff" xml:space="preserve"><value>Укажите взнос или выключите «Оплачивается по графику».</value></data>
+  <data name="Plan_AmountRequired" xml:space="preserve"><value>Укажите взнос.</value></data>
+  <data name="Plan_CountAndSum" xml:space="preserve"><value>{0} на {1}</value></data>
+  <data name="Plan_FirstDueHelp" xml:space="preserve"><value>Самый первый взнос по графику. Пусто — дата начала договора.</value></data>
+  <data name="Plan_Paid" xml:space="preserve"><value>Уже оплачено</value></data>
+  <data name="Plan_PaidExceedsCount" xml:space="preserve"><value>Оплаченных платежей не может быть больше, чем всего.</value></data>
+  <data name="Plan_Preview" xml:space="preserve"><value>Что получится</value></data>
+  <data name="Plan_SaveFailed" xml:space="preserve"><value>Не удалось сохранить план платежей.</value></data>
+  <data name="Plan_SavedWithoutPlan" xml:space="preserve"><value>Договор сохранён, а план платежей — нет. Задайте его на странице договора.</value></data>
+  <data name="Plan_SetUp" xml:space="preserve"><value>Задать план платежей</value></data>
+  <data name="Plan_Total" xml:space="preserve"><value>Всего по графику</value></data>
+  <data name="Plan_TotalCount" xml:space="preserve"><value>Платежей всего</value></data>
+  <data name="Home_ActivePayments" xml:space="preserve"><value>Действующие платежи</value></data>
+  <data name="Home_MonthlyAverage" xml:space="preserve"><value>В среднем в месяц: {0}</value></data>
+  <data name="Home_NextOn" xml:space="preserve"><value>следующий {0}</value></data>
+  <data name="Home_OverdueCount" xml:space="preserve"><value>Просрочено: {0}</value></data>
+  <data name="Home_PayDay" xml:space="preserve"><value>{0}-го числа</value></data>
+  <data name="Home_PaidOfTotal" xml:space="preserve"><value>Выплачено {0} из {1}</value></data>
+  <data name="Home_PaidOpenEnded" xml:space="preserve"><value>Выплачено платежей: {0}</value></data>
 </root>
