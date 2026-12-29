@@ -1,0 +1,78 @@
+@namespace HomeGuard.Client.Common
+@using System.Globalization
+@inject IStringLocalizer<Strings> L
+
+@*
+    A money or measurement input that accepts both "19,08" and "19.08". MudNumericField
+    parses by the interface culture only, so on a Russian interface a typed dot silently
+    emptied the field — and phone keypads and bank printouts use either.
+*@
+<MudTextField T="string" Value="_text" ValueChanged="OnTextChanged" OnBlur="Reformat"
+              Immediate="Immediate" InputMode="DecimalKeypad"
+              Error="_invalid" ErrorText="@(_invalid ? (string)L["Form_NotANumber"] : null)"
+              Label="@Label" HelperText="@HelperText" Required="Required"
+              Adornment="Adornment" AdornmentText="@AdornmentText" />
+
+@code {
+    private const InputMode DecimalKeypad = MudBlazor.InputMode.@decimal;
+
+    [Parameter] public decimal? Value { get; set; }
+    [Parameter] public bool Immediate { get; set; } = true;
+    [Parameter] public EventCallback<decimal?> ValueChanged { get; set; }
+
+    /// <summary>How the number is shown once the field is not being typed into.</summary>
+    [Parameter] public string Format { get; set; } = "0.00";
+
+    // Declared one by one rather than splatted: a localised string handed through a
+    // splatted dictionary is not converted to string and takes the whole app down.
+    [Parameter] public string? Label { get; set; }
+    [Parameter] public string? HelperText { get; set; }
+    [Parameter] public bool Required { get; set; }
+    [Parameter] public Adornment Adornment { get; set; }
+    [Parameter] public string? AdornmentText { get; set; }
+
+    private string? _text;
+    private decimal? _lastValue;
+    private bool _invalid;
+
+    protected override void OnParametersSet()
+    {
+        // Only a value that changed from outside rewrites the text — reformatting on every
+        // render would fight the person typing ("19," would snap back to "19,00").
+        if (Value == _lastValue) return;
+
+        _lastValue = Value;
+        _invalid = false;
+        _text = Display(Value);
+    }
+
+    private async Task OnTextChanged(string? text)
+    {
+        _text = text;
+        _invalid = !TryParse(text, out var parsed);
+        _lastValue = parsed;
+        await ValueChanged.InvokeAsync(parsed);
+    }
+
+    private void Reformat()
+    {
+        if (!_invalid) _text = Display(_lastValue);
+    }
+
+    private string? Display(decimal? value) => value?.ToString(Format, CultureInfo.CurrentCulture);
+
+    /// <summary>Empty is a valid "no value". Spaces are digit grouping, comma and dot are both the decimal mark.</summary>
+    private static bool TryParse(string? text, out decimal? value)
+    {
+        value = null;
+        if (string.IsNullOrWhiteSpace(text)) return true;
+
+        var normalised = string.Concat(text.Where(c => !char.IsWhiteSpace(c))).Replace(',', '.');
+        if (!decimal.TryParse(normalised, NumberStyles.AllowDecimalPoint | NumberStyles.AllowLeadingSign,
+                CultureInfo.InvariantCulture, out var parsed))
+            return false;
+
+        value = parsed;
+        return true;
+    }
+}

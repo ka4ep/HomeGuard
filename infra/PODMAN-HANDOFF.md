@@ -29,7 +29,7 @@
       тогда ingestor стартует всегда (тогда нужна версия новее, ~1.0.6+; цифру не проверял).
 - [ ] `podman-compose` подхватывает `infra/.env` при запуске из `infra/` (подстановка `${…}`).
 - [ ] Образ собирается: `.containerignore` отработал, restore/publish не спотыкаются.
-      Заодно: `global.json` требует SDK ≥ 10.0.400, а в `Containerfile` плавающий `sdk:10.0`.
+      (`global.json` требует SDK ≥ 10.0.400; теперь пин `sdk:10.0.404` это удовлетворяет.)
 - [ ] Поднялись `homeguard-caddy` и `homeguard`; `homeguard-euda-ingestor` — **нет**.
 - [ ] Имя из `SERVER_DOMAIN` резолвится на сервер с телефона; порты 80/443 доступны
       (rootless: `net.ipv4.ip_unprivileged_port_start=80`, см. README).
@@ -42,31 +42,35 @@
       лежит `key-*.xml`.
 - [ ] PWA: установка, service worker. Web Push (iOS ≥ 16.4 только после «Добавить на
       экран «Домой»»).
-- [ ] iCal по `http://<сервер>:8080/api/calendar/feed.ics` отдаётся подписчикам.
+- [ ] iCal по `http://<сервер>:8080/api/calendar/<token>/feed.ics` отдаётся подписчикам.
 - [ ] Перезагрузка сервера: контейнеры поднимаются сами (README, «Start on boot»).
       Если нет — `unless-stopped` → `always` или Quadlet.
 - [ ] `podman-compose --profile euda up -d` поднимает ingestor (после заполнения `EUDA_*`).
+- [ ] **EUDA end-to-end не проверялся ни разу.** Нужна *continuous* подписка на портале
+      (не разовая выгрузка). Первый прогон: `--dry-run` с реальным логином, потом
+      профиль. Логин — скрейпинг форм VW, при смене флоу ломается; ошибка видна в логе
+      контейнера (`Portal authentication failed`), но уведомления нет.
 
 ## Что осталось сделать
 
-- [ ] **Healthcheck.** Нет health-эндпоинта (в коде нет `/health*`), в `aspnet`-образе
-      нет `curl`. Идея: анонимный `/healthz` + `healthcheck` в compose через bash
-      `/dev/tcp`; `depends_on` сейчас задаёт только порядок старта. Директива
-      `HEALTHCHECK` в Containerfile podman игнорирует при OCI-формате образа.
-- [ ] **Пин базовых образов:** `sdk:10.0`, `aspnet:10.0`, `caddy:2`, `python:3.12-alpine`
-      плавающие. Закрепить тег или digest.
-- [ ] **Короткие имена образов в `tools/euda-ingestor/Containerfile`:**
-      `FROM python:3.12-alpine` → `docker.io/library/python:3.12-alpine`. Podman с
-      `short-name-mode = enforcing` в неинтерактивном режиме может отказаться. Касается
-      только профиля `euda`, поэтому я файл не трогал (там же ваши незакоммиченные правки).
+- [x] **Healthcheck** (2026-12-01). Анонимный `GET /healthz` в `Program.cs` (liveness, без БД)
+      и `healthcheck` в compose через bash `/dev/tcp` (в `aspnet`-образе нет `curl`).
+      Проверено локально: эндпоинт даёт 200, команда возвращает 0/1 как надо. **В самом
+      образе не запускалось** — проверить, что в `aspnet:10.0.15` есть `bash` и `grep`
+      (`podman healthcheck run homeguard`). `depends_on` по-прежнему задаёт только
+      порядок старта: `condition: service_healthy` в старых podman-compose не работает.
+- [x] **Пин базовых образов** (2026-12-01): `aspnet:10.0.15`, `sdk:10.0.404`, `caddy:2.11.9`,
+      `python:3.12.16-alpine3.24` — тег + digest мульти-архитектурного индекса. Минус:
+      патчи безопасности теперь приходят только вручную; способ обновления — в
+      комментариях Containerfile. Версии рантайма держать в ногу с пакетами 10.0.x.
+- [x] **Полные имена образов** в `tools/euda-ingestor/Containerfile` (2026-12-01).
 - [ ] **Web Push с пустыми VAPID-ключами не проверял.** Compose передаёт пустую строку
       и тем перекрывает заглушки `REPLACE_WITH_…` из `appsettings.json`;
       `WebPushNotificationSender` (строка ~119) при отправке получит пустые ключи.
-- [ ] **Полная сборка `HomeGuard.Api` и тесты** на нормальной машине. Здесь не запускал:
-      по заметкам прежних сессий Api тянет WASM-цели Client, а в WSL для этого нужен кэш
-      WASM-паков и обходы песочницы (сегодня не перепроверял). Правка `Program.cs` — один
-      вызов `AddHomeGuardDataProtection` (файл с самим расширением собран отдельно), но
-      `dotnet build` всего Api её не видел.
+- [x] **Полная сборка `HomeGuard.Api` и тесты** (2026-12-01, Windows): `dotnet build
+      HomeGuard.slnx` — 0 предупреждений, 0 ошибок; 96/96 юнит-тестов. Для сборки пришлось
+      поднять `System.Formats.Cbor` 10.0.11 → 10.0.15 (NU1902). Интеграционные тесты
+      `dotnet test` **не обнаруживает** («No test is available») — разобраться (xunit.v3).
 - [ ] **Бэкап:** стратегии нет. SQLite в WAL-режиме — копировать файл «на ходу» нельзя;
       ключи Data Protection лежат в том же томе (`keys/`, без шифрования на диске).
 - [ ] По желанию: предупреждение в `StartupValidator`, если `DOTNET_RUNNING_IN_CONTAINER`
@@ -103,7 +107,6 @@
   `euda_ingestor.py` и отслеживаемый `__pycache__/euda_ingestor.cpython-312.pyc`. Я их
   не трогал и не коммитил. `.pyc` стоит убрать из индекса (`git rm --cached`) и добавить
   `__pycache__/` в `.gitignore` (в `.containerignore` уже есть).
-- iCal-фид (`/api/calendar/feed.ics`) отдаётся **без аутентификации** любому в сети;
-  комментарий в `MiscEndpoints.cs:187-188` предлагает секретный токен, он не реализован.
+- iCal-фид закрыт секретным токеном в адресе (`CALENDAR_FEED_TOKEN`); без токена он выключен.
 - `Directory.Build.props` сохранён не в UTF-8 (символ © в Windows-1252). Git и сборка
   это переносят, но Edit/Write-инструменты ассистента такой файл править откажутся.

@@ -1,7 +1,9 @@
+using HomeGuard.Application;
 using HomeGuard.Application.Interfaces.Repositories;
 using Ical.Net;
 using Ical.Net.CalendarComponents;
 using Ical.Net.DataTypes;
+using Ical.Net.Serialization;
 using ICalCalendar = Ical.Net.Calendar;
 
 namespace HomeGuard.Infrastructure.Calendar;
@@ -38,7 +40,7 @@ public sealed class ICalFeedGenerator
 
     public async Task<string> GenerateAsync(CancellationToken ct = default)
     {
-        var today   = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today   = HomeClock.Today;
         var horizon = today.AddMonths(LookAheadMonths);
 
         var calendar = new ICalCalendar();
@@ -51,7 +53,8 @@ public sealed class ICalFeedGenerator
         await AddContractEventsAsync(calendar, today, horizon, ct);
         await AddPaymentEventsAsync(calendar, today, horizon, ct);
 
-        return calendar.ToString() ?? string.Empty;
+        // Calendar.ToString() is the type name; only the serializer produces iCalendar text.
+        return new CalendarSerializer().SerializeToString(calendar) ?? string.Empty;
     }
 
     // ── Warranty events ───────────────────────────────────────────────────────
@@ -73,10 +76,7 @@ public sealed class ICalFeedGenerator
             var startDt = new CalDateTime(warranty.Period.End.Year,
                                           warranty.Period.End.Month,
                                           warranty.Period.End.Day);
-            var endDt   = new CalDateTime(warranty.Period.End.Year,
-                                          warranty.Period.End.Month,
-                                          warranty.Period.End.Day);
-            endDt.AddDays(1);
+            var endDt   = startDt.AddDays(1);
 
             var evt = new CalendarEvent
             {
@@ -109,8 +109,7 @@ public sealed class ICalFeedGenerator
 
             var nsd     = record.ServiceDate;
             var startDt = new CalDateTime(nsd.Year, nsd.Month, nsd.Day);
-            var endDt   = new CalDateTime(nsd.Year, nsd.Month, nsd.Day);
-            endDt.AddDays(1);
+            var endDt   = startDt.AddDays(1);
 
             var evt = new CalendarEvent
             {
@@ -149,8 +148,7 @@ public sealed class ICalFeedGenerator
                 : $"Contract ends: {contract.Name}";
 
             var startDt = new CalDateTime(date.Year, date.Month, date.Day);
-            var endDt   = new CalDateTime(date.Year, date.Month, date.Day);
-            endDt.AddDays(1);
+            var endDt   = startDt.AddDays(1);
 
             var evt = new CalendarEvent
             {
@@ -184,8 +182,7 @@ public sealed class ICalFeedGenerator
             var summary = $"Payment due: {contract.Name} ({payment.AmountDue:F2} {contract.Currency})";
 
             var startDt = new CalDateTime(payment.DueDate.Year, payment.DueDate.Month, payment.DueDate.Day);
-            var endDt   = new CalDateTime(payment.DueDate.Year, payment.DueDate.Month, payment.DueDate.Day);
-            endDt.AddDays(1);
+            var endDt   = startDt.AddDays(1);
 
             var evt = new CalendarEvent
             {
@@ -224,7 +221,7 @@ public sealed class ICalFeedGenerator
         if (sr.Cost.HasValue)
             parts.Add($"Cost: {sr.Cost:F2}");
         if (sr.MeterReading.HasValue)
-            parts.Add($"Meter reading: {sr.MeterReading}");
+            parts.Add($"Meter reading: {sr.MeterReading:0.###}");
         if (!string.IsNullOrWhiteSpace(sr.Notes))
             parts.Add(sr.Notes);
         return string.Join("\n", parts);

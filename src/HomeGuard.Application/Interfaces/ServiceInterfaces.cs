@@ -55,13 +55,16 @@ public interface IBlobStorage
     Task<string> SaveLocallyAsync(
         Stream data, string fileName, string contentType, CancellationToken ct = default);
 
-    /// <summary>
-    /// Upload a blob from local disk to NextCloud via WebDAV.
-    /// Returns true on success, false on transient failure.
-    /// </summary>
-    Task<bool> SyncToRemoteAsync(BlobEntry blob, CancellationToken ct = default);
+    /// <summary>False when no NextCloud is set up and files live on local disk only.</summary>
+    bool IsRemoteConfigured { get; }
 
-    /// <summary>Open a stream for reading, preferring NextCloud, falling back to local path.</summary>
+    /// <summary>
+    /// Upload a blob from local disk to NextCloud via WebDAV. Returns the path it was stored
+    /// under, relative to the WebDAV root, or null on failure.
+    /// </summary>
+    Task<string?> SyncToRemoteAsync(BlobEntry blob, CancellationToken ct = default);
+
+    /// <summary>Open a stream for reading, from local disk when the file is there, otherwise from NextCloud.</summary>
     Task<Stream> ReadAsync(BlobEntry blob, CancellationToken ct = default);
 
     Task DeleteAsync(BlobEntry blob, CancellationToken ct = default);

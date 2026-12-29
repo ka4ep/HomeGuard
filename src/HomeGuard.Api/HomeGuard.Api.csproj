@@ -2,6 +2,7 @@
 
   <PropertyGroup>
     <DebugType>portable</DebugType>
+    <UserSecretsId>homeguard-api-dev</UserSecretsId>
   </PropertyGroup>
 
   <ItemGroup>

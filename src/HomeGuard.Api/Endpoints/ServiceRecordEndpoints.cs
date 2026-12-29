@@ -1,3 +1,4 @@
+using HomeGuard.Application;
 using HomeGuard.Application.Services;
 using HomeGuard.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
@@ -145,7 +146,7 @@ public sealed record ServiceRecordDto(
 {
     public static ServiceRecordDto From(Domain.Entities.ServiceRecord sr)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
         return new(
             sr.Id, sr.EquipmentId, sr.Title,
             sr.ServiceDate, sr.Status.ToString(),

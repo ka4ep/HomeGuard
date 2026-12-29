@@ -2,8 +2,10 @@
 setlocal
 cd /d "%~dp0"
 
+rem -m:1: HomeGuard.Common is built twice (for the WASM client and for the RID-specific
+rem server) into the same obj folder; in parallel the two collide with CS2012.
 echo Publishing HomeGuard.Api for linux-x64 (single file, self-contained)...
-dotnet publish . -c Release -r linux-x64 --self-contained true ^
+dotnet publish . -c Release -r linux-x64 --self-contained true -m:1 ^
   -p:PublishSingleFile=true ^
   -p:IncludeNativeLibrariesForSelfExtract=true ^
   -o bin\publish-linux

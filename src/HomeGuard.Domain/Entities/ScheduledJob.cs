@@ -75,6 +75,13 @@ public sealed class ScheduledJob : Entity
         Touch();
     }
 
+    /// <summary>Puts a job interrupted by a restart back in the queue.</summary>
+    public void Requeue()
+    {
+        Status = JobStatus.Pending;
+        Touch();
+    }
+
     public void MarkCompleted()
     {
         Status = JobStatus.Completed;

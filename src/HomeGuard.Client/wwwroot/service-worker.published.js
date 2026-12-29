@@ -1,10 +1,15 @@
 // Production service worker.
 // Blazor replaces the asset list in self.assetsManifest at publish time.
 
+self.importScripts('./service-worker-assets.js');
+
 const cacheNamePrefix = 'homeguard-';
 const cacheName = `${cacheNamePrefix}${self.assetsManifest.version}`;
-const offlineAssetsInclude = [/\.dll$/, /\.pdb$/, /\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.woff2?$/, /\.png$/, /\.ico$/];
+const offlineAssetsInclude = [/\.dll$/, /\.pdb$/, /\.wasm$/, /\.html$/, /\.js$/, /\.json$/, /\.css$/, /\.woff2?$/, /\.png$/, /\.ico$/, /\.svg$/, /\.dat$/];
 const offlineAssetsExclude = [/^service-worker\.js$/];
+
+// Real files (diag.html) and the API must not be answered with the app shell.
+const manifestUrls = self.assetsManifest.assets.map(a => new URL(a.url, self.location).href);
 
 self.addEventListener('install', event => event.waitUntil(onInstall(event)));
 self.addEventListener('activate', event => event.waitUntil(onActivate(event)));
@@ -35,7 +40,9 @@ async function onActivate(event) {
 
 async function onFetch(event) {
     if (event.request.method !== 'GET') return fetch(event.request);
-    const shouldServeIndexHtml = event.request.mode === 'navigate';
+    const shouldServeIndexHtml = event.request.mode === 'navigate'
+        && !manifestUrls.includes(event.request.url)
+        && !new URL(event.request.url).pathname.startsWith('/api/');
     const request = shouldServeIndexHtml ? 'index.html' : event.request;
     const cachedResponse = await caches.match(request);
     return cachedResponse ?? fetch(event.request);
@@ -57,7 +64,8 @@ async function onPush(event) {
 
 async function onNotificationClick(event) {
     event.notification.close();
-    const url = event.notification.data?.url ?? '/';
+    // client.url is always absolute, the payload is not.
+    const url = new URL(event.notification.data?.url ?? '/', self.location.origin).href;
     const client = (await self.clients.matchAll({ type: 'window' })).find(c => c.url === url);
     if (client) {
         await client.focus();

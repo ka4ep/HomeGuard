@@ -31,7 +31,7 @@ public sealed class RecurringRuleMaterializationService
 
     public async Task RunAsync(CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
         var rules = await _rules.GetActiveAsync(ct);
 
         foreach (var rule in rules)

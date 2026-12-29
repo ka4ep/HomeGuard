@@ -163,6 +163,14 @@ public static class AuthEndpoints
         ctx.Session.Remove(AttestationSessionKey);
 
         var pending = JsonSerializer.Deserialize<PendingRegistration>(json)!;
+
+        // The gate in RegisterOptions was passed earlier; someone else may have finished first.
+        if ((await userRepo.GetAllAsync(ct)).Count > 0)
+            return Results.Problem(
+                title:      "Registration closed",
+                detail:     "HomeGuard already has registered users.",
+                statusCode: StatusCodes.Status403Forbidden);
+
         var options = CredentialCreateOptions.FromJson(pending.OptionsJson);
 
         var result = await fido2.MakeNewCredentialAsync(new MakeNewCredentialParams
@@ -177,7 +185,8 @@ public static class AuthEndpoints
         // language this person reads. They can change it in Settings afterwards.
         var user = AppUser.Create(
             pending.DisplayName,
-            AppLanguage.FromAcceptLanguage(ctx.Request.Headers.AcceptLanguage));
+            AppLanguage.FromAcceptLanguage(ctx.Request.Headers.AcceptLanguage),
+            pending.UserId);
 
         var credential = PasskeyCredential.Create(
             user.Id,

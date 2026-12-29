@@ -270,3 +270,10 @@ body, .mud-layout {
     background: var(--hg-bg-raised);
     border-radius: 3px;
 }
+
+/* Plan preview: three money columns have to fit a phone-width dialog. */
+.hg-plan-preview td, .hg-plan-preview th {
+    padding-left: 6px !important;
+    padding-right: 6px !important;
+    font-size: .8rem !important;
+}

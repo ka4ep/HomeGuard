@@ -11,6 +11,7 @@ public static class ApplicationServiceExtensions
         services.AddScoped<WarrantyService>();
         services.AddScoped<ServiceRecordService>();
         services.AddScoped<NotificationSchedulerService>();
+        services.AddScoped<NotificationDispatchService>();
         services.AddScoped<SyncProcessorService>();
         services.AddScoped<RecurringRuleService>();
         services.AddScoped<RecurringRuleMaterializationService>();

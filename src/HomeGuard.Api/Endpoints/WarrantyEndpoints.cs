@@ -1,3 +1,4 @@
+using HomeGuard.Application;
 using HomeGuard.Application.Services;
 using HomeGuard.Domain.Enums;
 using Microsoft.AspNetCore.Mvc;
@@ -32,7 +33,7 @@ public static class WarrantyEndpoints
     private static async Task<IResult> GetExpiring(
         [FromQuery] int days, WarrantyService svc, CancellationToken ct)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
         var list  = await svc.GetExpiringAsync(today, today.AddDays(days), ct);
         return Results.Ok(list.Select(WarrantyDto.From));
     }
@@ -143,7 +144,7 @@ public sealed record WarrantyDto(
 {
     public static WarrantyDto From(Domain.Entities.Warranty w)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
         return new(
             w.Id, w.EquipmentId, w.Name,
             w.Period.Start, w.Period.End,

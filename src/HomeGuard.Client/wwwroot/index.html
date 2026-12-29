@@ -44,5 +44,12 @@
     <script src="js/homeguard-timeline.js"></script>
     <script src="js/homeguard-push.js"></script>
     <script src="js/homeguard-auth.js"></script>
+    <!-- Offline cache and Web Push. Needs a secure context (HTTPS or localhost). -->
+    <script>
+        if ("serviceWorker" in navigator) {
+            navigator.serviceWorker.register("service-worker.js", { updateViaCache: "none" })
+                .catch(e => console.warn("Service worker registration failed:", e));
+        }
+    </script>
 </body>
 </html>

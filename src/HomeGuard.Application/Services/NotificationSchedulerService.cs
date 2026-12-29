@@ -11,7 +11,7 @@ namespace HomeGuard.Application.Services;
 /// for each enabled <c>NotificationRule</c> whose fire date is still in the future.
 ///
 /// Designed to run once a day (via <c>IHostedService</c> timer in the Api project).
-/// Idempotent: checks <see cref="IScheduledJobRepository.ExistsPendingAsync"/> before inserting.
+/// Idempotent: checks <see cref="IScheduledJobRepository.ExistsAsync"/> before inserting.
 /// </summary>
 public sealed class NotificationSchedulerService
 {
@@ -45,7 +45,7 @@ public sealed class NotificationSchedulerService
 
     public async Task RunAsync(CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
 
         await ScheduleWarrantyNotificationsAsync(today, ct);
         await ScheduleServiceRecordNotificationsAsync(today, ct);
@@ -72,13 +72,13 @@ public sealed class NotificationSchedulerService
                 // Skip if the fire date has already passed.
                 if (fireDate < today) continue;
 
-                var correlationKey = NotificationCorrelationKey("warranty", warranty.Id, rule.Offset);
+                var correlationKey = NotificationCorrelationKey("warranty", warranty.Id, warranty.Period.End, rule.Offset);
 
-                if (await _jobs.ExistsPendingAsync(correlationKey, ct)) continue;
+                if (await _jobs.ExistsAsync(correlationKey, ct)) continue;
 
                 var payload = new NotificationJobPayload(
                     EntityId: warranty.Id,
-                    EntityType: "Warranty",
+                    EntityType: NotificationEntity.Warranty,
                     Title: warranty.Name,
                     TargetDate: warranty.Period.End,
                     Offset: rule.Offset
@@ -87,7 +87,7 @@ public sealed class NotificationSchedulerService
                 var job = ScheduledJob.Create(
                     jobType: JobTypes.SendNotification,
                     payloadJson: JsonSerializer.Serialize(payload),
-                    runAfter: fireDate.ToDateTimeOffset(),
+                    runAfter: fireDate.ToReminderTime(),
                     correlationKey: correlationKey
                 );
 
@@ -110,13 +110,13 @@ public sealed class NotificationSchedulerService
 
                 if (fireDate < today) continue;
 
-                var correlationKey = NotificationCorrelationKey("service", record.Id, rule.Offset);
+                var correlationKey = NotificationCorrelationKey("service", record.Id, record.ServiceDate, rule.Offset);
 
-                if (await _jobs.ExistsPendingAsync(correlationKey, ct)) continue;
+                if (await _jobs.ExistsAsync(correlationKey, ct)) continue;
 
                 var payload = new NotificationJobPayload(
                     EntityId: record.Id,
-                    EntityType: "ServiceRecord",
+                    EntityType: NotificationEntity.ServiceRecord,
                     Title: record.Title,
                     TargetDate: record.ServiceDate,
                     Offset: rule.Offset
@@ -125,7 +125,7 @@ public sealed class NotificationSchedulerService
                 var job = ScheduledJob.Create(
                     jobType: JobTypes.SendNotification,
                     payloadJson: JsonSerializer.Serialize(payload),
-                    runAfter: fireDate.ToDateTimeOffset(),
+                    runAfter: fireDate.ToReminderTime(),
                     correlationKey: correlationKey
                 );
 
@@ -159,12 +159,12 @@ public sealed class NotificationSchedulerService
                     var fireDate = rule.FireDate(end);
                     if (fireDate < today) continue;
 
-                    var correlationKey = NotificationCorrelationKey("contract", contract.Id, rule.Offset);
-                    if (await _jobs.ExistsPendingAsync(correlationKey, ct)) continue;
+                    var correlationKey = NotificationCorrelationKey("contract", contract.Id, end, rule.Offset);
+                    if (await _jobs.ExistsAsync(correlationKey, ct)) continue;
 
                     var payload = new NotificationJobPayload(
                         EntityId: contract.Id,
-                        EntityType: "Contract",
+                        EntityType: NotificationEntity.Contract,
                         Title: contract.Name,
                         TargetDate: end,
                         Offset: rule.Offset
@@ -172,7 +172,7 @@ public sealed class NotificationSchedulerService
 
                     await _jobs.AddAsync(ScheduledJob.Create(
                         JobTypes.SendNotification, JsonSerializer.Serialize(payload),
-                        fireDate.ToDateTimeOffset(), correlationKey), ct);
+                        fireDate.ToReminderTime(), correlationKey), ct);
                 }
             }
 
@@ -181,20 +181,20 @@ public sealed class NotificationSchedulerService
                 var fireDate = deadline.AddDays(-7);
                 if (fireDate < today) continue;
 
-                var correlationKey = $"notify:contract-cancel:{contract.Id}";
-                if (await _jobs.ExistsPendingAsync(correlationKey, ct)) continue;
+                var correlationKey = $"notify:contract-cancel:{contract.Id}:{deadline:yyyy-MM-dd}";
+                if (await _jobs.ExistsAsync(correlationKey, ct)) continue;
 
                 var payload = new NotificationJobPayload(
                     EntityId: contract.Id,
-                    EntityType: "Contract",
-                    Title: $"{contract.Name} — cancellation window closing",
+                    EntityType: NotificationEntity.ContractCancellation,
+                    Title: contract.Name,
                     TargetDate: deadline,
                     Offset: NotificationOffset.OneWeekBefore
                 );
 
                 await _jobs.AddAsync(ScheduledJob.Create(
                     JobTypes.SendNotification, JsonSerializer.Serialize(payload),
-                    fireDate.ToDateTimeOffset(), correlationKey), ct);
+                    fireDate.ToReminderTime(), correlationKey), ct);
             }
         }
     }
@@ -214,31 +214,30 @@ public sealed class NotificationSchedulerService
                 var fireDate = payment.DueDate.AddDays(-(int)offset);
                 if (fireDate < today) continue;
 
-                var correlationKey = NotificationCorrelationKey("payment", payment.Id, offset);
-                if (await _jobs.ExistsPendingAsync(correlationKey, ct)) continue;
+                var correlationKey = NotificationCorrelationKey("payment", payment.Id, payment.DueDate, offset);
+                if (await _jobs.ExistsAsync(correlationKey, ct)) continue;
 
-                // EntityType is "Contract" (not "Payment", which has no page of its own)
-                // so the link opens the schedule the payment actually lives on.
                 var payload = new NotificationJobPayload(
-                    EntityId: contract.Id,
-                    EntityType: "Contract",
-                    Title: $"{contract.Name} — payment due",
+                    EntityId: payment.Id,
+                    EntityType: NotificationEntity.Payment,
+                    Title: contract.Name,
                     TargetDate: payment.DueDate,
                     Offset: offset
                 );
 
                 await _jobs.AddAsync(ScheduledJob.Create(
                     JobTypes.SendNotification, JsonSerializer.Serialize(payload),
-                    fireDate.ToDateTimeOffset(), correlationKey), ct);
+                    fireDate.ToReminderTime(), correlationKey), ct);
             }
         }
     }
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    /// <summary>The target date is part of the key, so a moved date earns its reminders again.</summary>
     private static string NotificationCorrelationKey(
-        string type, Guid entityId, NotificationOffset offset)
-        => $"notify:{type}:{entityId}:{(int)offset}d";
+        string type, Guid entityId, DateOnly target, NotificationOffset offset)
+        => $"notify:{type}:{entityId}:{target:yyyy-MM-dd}:{(int)offset}d";
 }
 
 // ── Supporting types ──────────────────────────────────────────────────────────
@@ -254,6 +253,16 @@ public sealed record NotificationJobPayload(
     NotificationOffset Offset
 );
 
+/// <summary>What a reminder is about. Stored in the job payload.</summary>
+public static class NotificationEntity
+{
+    public const string Warranty             = "Warranty";
+    public const string ServiceRecord        = "ServiceRecord";
+    public const string Contract             = "Contract";
+    public const string ContractCancellation = "ContractCancellation";
+    public const string Payment              = "Payment";
+}
+
 /// <summary>Well-known job type strings. The runner maps these to handler classes.</summary>
 public static class JobTypes
 {
@@ -262,10 +271,8 @@ public static class JobTypes
     public const string SyncBlob         = "SyncBlob";
 }
 
-/// <summary>Extension used by the scheduler to convert a fire date to a UTC DateTimeOffset.</summary>
 file static class DateOnlyExtensions
 {
-    /// <summary>Treats the date as UTC midnight.</summary>
-    internal static DateTimeOffset ToDateTimeOffset(this DateOnly date)
-        => new(date.Year, date.Month, date.Day, 0, 0, 0, TimeSpan.Zero);
+    internal static DateTimeOffset ToReminderTime(this DateOnly date)
+        => HomeClock.At(date, HomeClock.ReminderTime);
 }

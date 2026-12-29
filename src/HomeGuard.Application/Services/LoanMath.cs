@@ -149,7 +149,7 @@ public static class LoanMath
         var stored = contract.Payments.Count(p =>
             p.Status == PaymentStatus.Paid
             && p.Kind == PaymentKind.Scheduled
-            && p.DueDate >= revision.FirstDueDate);
+            && contract.PlanDateOf(p) >= revision.FirstDueDate);
 
         return stored + (revision.Version == 1 ? contract.Opening?.InstallmentsPaid ?? 0 : 0);
     }
@@ -178,8 +178,8 @@ public static class LoanMath
         var splits  = new Dictionary<Guid, (decimal Principal, decimal Interest)>();
 
         var confirmed = contract.Payments
-            .Where(p => p.Status == PaymentStatus.Paid && p.DueDate >= anchorDate)
-            .OrderBy(p => p.DueDate)
+            .Where(p => p.Status == PaymentStatus.Paid && contract.PlanDateOf(p) >= anchorDate)
+            .OrderBy(contract.PlanDateOf)
             .ThenBy(p => p.InstallmentNo);
 
         foreach (var payment in confirmed)
@@ -198,6 +198,11 @@ public static class LoanMath
                     splits[payment.Id] = (principal, interest);
                     break;
                 }
+                case PaymentKind.Residual:
+                    current  = Math.Max(current - paid, 0m);
+                    residual = 0m;                     // settled: nothing is left to owe at the end
+                    splits[payment.Id] = (paid, 0m);
+                    break;
                 case PaymentKind.Extra:
                     current = Math.Max(current - paid, 0m);
                     splits[payment.Id] = (paid, 0m);

@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using HomeGuard.Application.Interfaces;
 using HomeGuard.Domain.Enums;
 using HomeGuard.Common.Sync;
@@ -50,15 +51,21 @@ public sealed class SyncProcessorService
             var cached = await _operationStore.GetCachedAckAsync(entry.ClientOperationId, ct);
             if (cached is not null)
             {
-                // Return cached result — client is replaying.
-                acks.Add(cached with { Status = SyncAckStatus.Duplicate });
+                // Return cached result — client is replaying. A rejection stays a rejection:
+                // "Duplicate" tells the client to drop the entry as delivered.
+                acks.Add(cached.Status == SyncAckStatus.Committed
+                    ? cached with { Status = SyncAckStatus.Duplicate }
+                    : cached);
                 continue;
             }
 
             var ack = await DispatchAsync(entry, ct);
 
-            await _operationStore.RecordAsync(
-                entry.ClientOperationId, userId, entry.OperationType, ack, ct);
+            // Only what was applied is remembered: a rejected entry stays in the client outbox
+            // and must be tried again, not answered from the cache.
+            if (ack.Status == SyncAckStatus.Committed)
+                await _operationStore.RecordAsync(
+                    entry.ClientOperationId, userId, entry.OperationType, ack, ct);
 
             acks.Add(ack);
         }
@@ -83,7 +90,7 @@ public sealed class SyncProcessorService
                 case SyncOperationTypes.UpdateEquipment:
                 {
                     var cmd = Deserialize<UpdateEquipmentCommand>(entry.PayloadJson);
-                    await _equipmentService.UpdateAsync(cmd, ct);
+                    EnsureFound(await _equipmentService.UpdateAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.DeleteEquipment:
@@ -101,7 +108,7 @@ public sealed class SyncProcessorService
                 case SyncOperationTypes.UpdateWarranty:
                 {
                     var cmd = Deserialize<UpdateWarrantyCommand>(entry.PayloadJson);
-                    await _warrantyService.UpdateAsync(cmd, ct);
+                    EnsureFound(await _warrantyService.UpdateAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.CreateContract:
@@ -113,7 +120,7 @@ public sealed class SyncProcessorService
                 case SyncOperationTypes.UpdateContract:
                 {
                     var cmd = Deserialize<UpdateContractCommand>(entry.PayloadJson);
-                    await _contractService.UpdateAsync(cmd, ct);
+                    EnsureFound(await _contractService.UpdateAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.DeleteContract:
@@ -129,25 +136,25 @@ public sealed class SyncProcessorService
                     // is exactly what makes this case idempotent-safe under the generic
                     // catch below, so the non-commutative ordering rule needs no extra code.
                     var cmd = Deserialize<AddRevisionCommand>(entry.PayloadJson);
-                    await _contractService.AddRevisionAsync(cmd, ct);
+                    EnsureFound(await _contractService.AddRevisionAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.CreatePayment:
                 {
                     var cmd = Deserialize<AddPaymentCommand>(entry.PayloadJson);
-                    await _contractService.AddPaymentAsync(cmd, ct);
+                    EnsureFound(await _contractService.AddPaymentAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.ConfirmPayment:
                 {
                     var cmd = Deserialize<ConfirmPaymentCommand>(entry.PayloadJson);
-                    await _contractService.ConfirmPaymentAsync(cmd, ct);
+                    EnsureFound(await _contractService.ConfirmPaymentAsync(cmd, ct));
                     break;
                 }
                 case SyncOperationTypes.SetOpeningPosition:
                 {
                     var cmd = Deserialize<SetOpeningCommand>(entry.PayloadJson);
-                    await _contractService.SetOpeningAsync(cmd, ct);
+                    EnsureFound(await _contractService.SetOpeningAsync(cmd, ct));
                     break;
                 }
                 default:
@@ -168,8 +175,18 @@ public sealed class SyncProcessorService
 
     // ── Helpers ───────────────────────────────────────────────────────────────
 
+    /// <summary>The client writes camelCase with enums as strings, like every other request.</summary>
+    private static readonly JsonSerializerOptions PayloadOptions =
+        new(JsonSerializerDefaults.Web) { Converters = { new JsonStringEnumConverter() } };
+
+    /// <summary>An update aimed at something that no longer exists was not applied.</summary>
+    private static void EnsureFound(object? updated)
+    {
+        if (updated is null) throw new InvalidOperationException("The record no longer exists.");
+    }
+
     private static T Deserialize<T>(string json)
-        => JsonSerializer.Deserialize<T>(json)
+        => JsonSerializer.Deserialize<T>(json, PayloadOptions)
            ?? throw new InvalidOperationException($"Failed to deserialize {typeof(T).Name}.");
 }
 

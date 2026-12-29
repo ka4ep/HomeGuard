@@ -53,11 +53,11 @@ public sealed class ServiceRecordService
         => _repo.GetByEquipmentAsync(equipmentId, ct);
 
     public Task<IReadOnlyList<ServiceRecord>> GetOverdueAsync(CancellationToken ct = default)
-        => _repo.GetOverdueAsync(DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        => _repo.GetOverdueAsync(HomeClock.Today, ct);
 
     public Task<IReadOnlyList<ServiceRecord>> GetDueSoonAsync(
         int withinDays, CancellationToken ct = default)
-        => _repo.GetDueSoonAsync(DateOnly.FromDateTime(DateTime.UtcNow), withinDays, ct);
+        => _repo.GetDueSoonAsync(HomeClock.Today, withinDays, ct);
 
     public Task<IReadOnlyList<ServiceRecord>> GetAllAsync(CancellationToken ct = default)
         => _repo.GetAllAsync(ct);

@@ -31,11 +31,12 @@ public sealed class AppUser : Entity
 
     // ── Factory ──────────────────────────────────────────────────────────────
 
-    public static AppUser Create(string displayName, string language)
+    public static AppUser Create(string displayName, string language, Guid? id = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(displayName);
         var u = new AppUser();
-        u.InitNew();
+        // A passkey stores the user id it was issued for, so registration fixes the id up front.
+        if (id is { } explicitId) u.InitNew(explicitId); else u.InitNew();
         u.DisplayName = displayName.Trim();
         u.Language    = NormalizeLanguage(language);
         return u;

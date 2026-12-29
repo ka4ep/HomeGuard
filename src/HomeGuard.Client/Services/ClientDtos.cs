@@ -436,7 +436,8 @@ public sealed record UpdateContractDto(
     string? Notes = null,
     decimal? CoverageAmount = null,
     decimal? Deductible = null,
-    IReadOnlyList<string>? Tags = null
+    IReadOnlyList<string>? Tags = null,
+    Guid? EquipmentId = null
 );
 
 public sealed record SetOpeningDto(

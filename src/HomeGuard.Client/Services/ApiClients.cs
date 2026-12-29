@@ -247,6 +247,12 @@ public sealed class NotificationApiClient
         return result?.Key;
     }
 
+    /// <summary>Address of the iCal feed, token included; null when the server has none set.</summary>
+    public async Task<string?> GetCalendarFeedUrlAsync(CancellationToken ct = default)
+        => (await _http.GetFromJsonAsync<FeedPathResponse>("api/calendar/feed-path", ct))?.Path is { } path
+            ? new Uri(_http.BaseAddress!, path).ToString()
+            : null;
+
     public async Task SubscribeAsync(string endpoint, string p256dh, string auth, CancellationToken ct = default)
     {
         var resp = await _http.PostAsJsonAsync("api/notifications/subscribe",
@@ -255,7 +261,8 @@ public sealed class NotificationApiClient
     }
 }
 
-file sealed record VapidKeyResponse(string Key);
+file sealed record VapidKeyResponse(string? Key);
+file sealed record FeedPathResponse(string? Path);
 
 // ── Contracts ─────────────────────────────────────────────────────────────────
 

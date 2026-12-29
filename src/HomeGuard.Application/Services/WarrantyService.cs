@@ -59,7 +59,7 @@ public sealed class WarrantyService
         => _repo.GetExpiringAsync(from, to, ct);
 
     public Task<IReadOnlyList<Warranty>> GetActiveAsync(CancellationToken ct = default)
-        => _repo.GetActiveAsync(DateOnly.FromDateTime(DateTime.UtcNow), ct);
+        => _repo.GetActiveAsync(HomeClock.Today, ct);
 
     public async Task<Warranty> CreateAsync(CreateWarrantyCommand cmd, CancellationToken ct = default)
     {

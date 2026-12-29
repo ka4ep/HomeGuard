@@ -46,7 +46,7 @@ try
     // ── JSON: enums travel as strings ("Vehicle", "Completed") in both directions ──
     builder.Services.ConfigureHttpJsonOptions(o =>
         o.SerializerOptions.Converters.Add(
-            new System.Text.Json.Serialization.JsonStringEnumConverter()));
+            new AppEnumConverter()));
 
     // ── Application-layer services ────────────────────────────────────────
     builder.Services.AddHomeGuardApplication();
@@ -175,6 +175,12 @@ try
     app.MapNotificationEndpoints();
     app.MapAttentionEndpoint();
 
+    // Liveness для healthcheck контейнера: без аутентификации и без обращения к БД
+    // (SQLite за семафором — проверка не должна зависеть от очереди записи).
+    app.MapGet("/healthz", () => Results.Text("ok"))
+        .WithTags("Diagnostics")
+        .AllowAnonymous();
+
     // ── SPA fallback — any unmatched GET → Blazor WASM index.html ────────
     // Handles client-side routing (e.g. /equipment/123 on hard refresh).
     app.MapFallbackToFile("index.html");
@@ -191,7 +197,9 @@ finally
 }
 
 // ── Bail out if build failed ───────────────────────────────────────────────
-if (app is null)
+// Also when the app object exists but configuration stopped halfway (a failed migration):
+// running it would answer 404 to everything while looking alive.
+if (app is null || diag.BuildException is not null)
 {
     Log.Information("Exiting due to build failure.");
     await Log.CloseAndFlushAsync();

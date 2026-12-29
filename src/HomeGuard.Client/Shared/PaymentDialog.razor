@@ -16,7 +16,7 @@
                                DateFormat="yyyy-MM-dd" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudNumericField @bind-Value="_amountDue" Format="F2" Label=@(L["Payment_Amount"]) />
+                <DecimalField @bind-Value="_amountDue" Label=@(L["Payment_Amount"]) />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudSelect @bind-Value="_kind" Label=@(L["Payment_Kind"])>
@@ -31,14 +31,17 @@
                 <MudTextField @bind-Value="_note" Label=@(L["Meter_Note"]) />
             </MudItem>
 
-            @if (_wasPaid)
+            @if (_canReopen)
             {
                 <MudItem xs="12">
                     <MudSwitch @bind-Value="_reopen" Color="Color.Warning"
                                Label=@(L["Payment_Reopen"]) />
+                    @if (_wasPaid)
+                    {
                     <MudText Typo="Typo.caption" Color="Color.Secondary">
                         @L["Payment_ReopenHelp"]
                     </MudText>
+                    }
                 </MudItem>
             }
         </MudGrid>
@@ -68,11 +71,12 @@
     private bool _visible;
     private bool _saving;
     private bool _wasPaid;
+    private bool _canReopen;
     private bool _reopen;
 
     private Guid _paymentId;
     private DateTime? _dueDateNullable;
-    private decimal _amountDue;
+    private decimal? _amountDue;
     private PaymentKind _kind = PaymentKind.Scheduled;
     private string? _note;
 
@@ -84,6 +88,7 @@
         _kind            = payment.Kind;
         _note            = payment.Note;
         _wasPaid         = payment.Status == PaymentStatus.Paid;
+        _canReopen       = payment.Status is PaymentStatus.Paid or PaymentStatus.Skipped;
         _reopen          = false;
         _visible         = true;
         StateHasChanged();
@@ -98,8 +103,10 @@
                 ? DateOnly.FromDateTime(d)
                 : DateOnly.FromDateTime(DateTime.Today);
 
+            if (_amountDue is not { } amount) return;
+
             await Api.UpdatePaymentAsync(_paymentId,
-                new UpdatePaymentDto(due, _amountDue, _kind, _note, _reopen));
+                new UpdatePaymentDto(due, amount, _kind, _note, _reopen));
 
             _visible = false;
             await OnSaved.InvokeAsync();

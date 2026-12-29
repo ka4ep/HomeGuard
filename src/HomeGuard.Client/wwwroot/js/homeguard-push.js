@@ -3,9 +3,13 @@
 
 window.homeGuardPush = {
 
-    getPermission() {
+    // "granted" means this device will really receive something: permission alone is not
+    // enough, and reporting it hid the button that creates the missing subscription.
+    async getPermission() {
         if (!('Notification' in window)) return 'unsupported';
-        return Notification.permission;
+        if (Notification.permission !== 'granted') return Notification.permission;
+        const registration = await navigator.serviceWorker?.getRegistration();
+        return await registration?.pushManager?.getSubscription() ? 'granted' : 'default';
     },
 
     async subscribe(vapidPublicKey) {
@@ -14,7 +18,15 @@ window.homeGuardPush = {
         const permission = await Notification.requestPermission();
         if (permission !== 'granted') return null;
 
-        const registration = await navigator.serviceWorker.ready;
+        // `ready` never settles when registration failed (e.g. an untrusted certificate).
+        const registration = await Promise.race([
+            navigator.serviceWorker.ready,
+            new Promise(resolve => setTimeout(() => resolve(null), 15000)),
+        ]);
+        if (!registration) throw new Error('The service worker is not running (is the certificate trusted?).');
+
+        // A subscription made for another server key cannot be reused, and blocks a new one.
+        await (await registration.pushManager.getSubscription())?.unsubscribe();
 
         const sub = await registration.pushManager.subscribe({
             userVisibleOnly:      true,

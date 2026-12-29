@@ -15,12 +15,11 @@ namespace HomeGuard.Infrastructure.Migrations
         protected override void BuildModel(ModelBuilder modelBuilder)
         {
 #pragma warning disable 612, 618
-            modelBuilder.HasAnnotation("ProductVersion", "10.0.11");
+            modelBuilder.HasAnnotation("ProductVersion", "10.0.16");
 
             modelBuilder.Entity("HomeGuard.Domain.Entities.AppUser", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -49,7 +48,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.BlobEntry", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ContentType")
@@ -102,7 +100,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.Contract", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<int?>("CancellationNoticeDays")
@@ -187,7 +184,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.Equipment", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("Brand")
@@ -243,7 +239,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.MeterReading", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -279,7 +274,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.PasskeyCredential", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<DateTimeOffset>("CreatedAt")
@@ -323,7 +317,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.Payment", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<decimal>("AmountDue")
@@ -355,6 +348,9 @@ namespace HomeGuard.Infrastructure.Migrations
                         .HasMaxLength(1000)
                         .HasColumnType("TEXT");
 
+                    b.Property<string>("OriginalDueDate")
+                        .HasColumnType("TEXT");
+
                     b.Property<string>("PaidDate")
                         .HasColumnType("TEXT");
 
@@ -382,7 +378,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.PaymentPlanRevision", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<decimal?>("AnnualInterestRate")
@@ -444,7 +439,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.RecurringRule", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<bool>("AnchorToPurchaseDate")
@@ -489,7 +483,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.ScheduledJob", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<int>("AttemptCount")
@@ -538,7 +531,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.ServiceRecord", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<decimal?>("Cost")
@@ -597,7 +589,6 @@ namespace HomeGuard.Infrastructure.Migrations
             modelBuilder.Entity("HomeGuard.Domain.Entities.Warranty", b =>
                 {
                     b.Property<Guid>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("TEXT");
 
                     b.Property<string>("ContractNumber")

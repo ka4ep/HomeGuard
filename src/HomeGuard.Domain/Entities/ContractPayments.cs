@@ -131,6 +131,21 @@ public sealed class PaymentPlanRevision : Entity
     /// Always false for an open-ended plan.
     /// </summary>
     public bool IsPastEnd(int number) => InstallmentCount is { } count && number > count;
+
+    /// <summary>Whether this plan has an instalment falling due on exactly that date.</summary>
+    public bool IsDueDate(DateOnly date)
+    {
+        var months = (date.Year - FirstDueDate.Year) * 12 + date.Month - FirstDueDate.Month;
+        if (months < 0 || months % IntervalMonths != 0) return false;
+
+        var number = months / IntervalMonths + 1;
+        return !IsPastEnd(number) && DueDateOf(number) == date;
+    }
+
+    /// <summary>When the residual falls due: its own date, or together with the last instalment.</summary>
+    public DateOnly? EffectiveResidualDueDate
+        => ResidualAmount is not > 0m ? null
+         : ResidualDueDate ?? (InstallmentCount is { } count ? DueDateOf(count) : null);
 }
 
 /// <summary>
@@ -180,6 +195,13 @@ public sealed class Payment : Entity
     public PaymentStatus Status { get; private set; }
 
     public DateOnly DueDate { get; private set; }
+
+    /// <summary>
+    /// Where the row stood before it was first moved; null when it never was. The schedule
+    /// needs it to know which instalment a moved payment stands for.
+    /// </summary>
+    public DateOnly? OriginalDueDate { get; private set; }
+
     public decimal AmountDue { get; private set; }
 
     public DateOnly? PaidDate { get; private set; }
@@ -271,8 +293,33 @@ public sealed class Payment : Entity
 
     public void Reschedule(DateOnly dueDate, decimal? amountDue = null)
     {
+        if (dueDate != DueDate) OriginalDueDate ??= DueDate;
+        if (dueDate == OriginalDueDate) OriginalDueDate = null;
         DueDate = dueDate;
-        if (amountDue.HasValue) AmountDue = amountDue.Value;
+        if (amountDue is { } amount && amount != AmountDue)
+        {
+            // Confirmed for exactly the amount due: correcting one corrects the other.
+            if (Status == PaymentStatus.Paid && AmountPaid == AmountDue)
+            {
+                AmountPaid    = amount;
+                PrincipalPart = null;
+                InterestPart  = null;
+            }
+            AmountDue = amount;
+        }
+        Touch();
+    }
+
+    /// <summary>Corrects what the payment is and the note on it.</summary>
+    public void Describe(PaymentKind kind, string? note)
+    {
+        if (kind != Kind)
+        {
+            Kind          = kind;
+            PrincipalPart = null;      // the split belonged to the old kind
+            InterestPart  = null;
+        }
+        Note = string.IsNullOrWhiteSpace(note) ? null : note.Trim();
         Touch();
     }
 

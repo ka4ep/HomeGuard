@@ -1,3 +1,4 @@
+using HomeGuard.Application;
 using HomeGuard.Application.Interfaces;
 using HomeGuard.Application.Interfaces.Repositories;
 using HomeGuard.Application.Services;
@@ -35,6 +36,8 @@ public sealed class JobRunnerService : BackgroundService
         // Stagger startup to let the app finish initialising.
         await Task.Delay(TimeSpan.FromSeconds(10), ct);
 
+        await RequeueInterruptedAsync(ct);
+
         using var timer = new PeriodicTimer(Interval);
 
         while (await timer.WaitForNextTickAsync(ct))
@@ -50,13 +53,31 @@ public sealed class JobRunnerService : BackgroundService
         }
     }
 
+    /// <summary>Nothing runs before this service does, so a Running job was cut off by a restart.</summary>
+    private async Task RequeueInterruptedAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var scope = _scopeFactory.CreateAsyncScope();
+            var jobs = scope.ServiceProvider.GetRequiredService<IScheduledJobRepository>();
+            var uow  = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
+
+            foreach (var job in await jobs.GetRunningAsync(ct)) job.Requeue();
+            await uow.SaveChangesAsync(ct);
+        }
+        catch (Exception ex) when (ex is not OperationCanceledException)
+        {
+            _logger.LogError(ex, "Could not requeue interrupted jobs.");
+        }
+    }
+
     private async Task RunTickAsync(CancellationToken ct)
     {
         await using var scope = _scopeFactory.CreateAsyncScope();
 
         var jobs   = scope.ServiceProvider.GetRequiredService<IScheduledJobRepository>();
         var uow    = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
-        var sender = scope.ServiceProvider.GetRequiredService<INotificationSender>();
+        var dispatcher = scope.ServiceProvider.GetRequiredService<NotificationDispatchService>();
 
         var ready = await jobs.GetReadyJobsAsync(DateTimeOffset.UtcNow, limit: 20, ct);
         if (ready.Count == 0) return;
@@ -70,10 +91,10 @@ public sealed class JobRunnerService : BackgroundService
 
             try
             {
-                await DispatchAsync(job.JobType, job.PayloadJson, sender, ct);
+                await DispatchAsync(job.JobType, job.PayloadJson, dispatcher, ct);
                 job.MarkCompleted();
             }
-            catch (Exception ex)
+            catch (Exception ex) when (!ct.IsCancellationRequested)
             {
                 _logger.LogWarning(ex, "Job {JobId} ({Type}) failed.", job.Id, job.JobType);
                 job.MarkFailed(ex.Message);
@@ -85,33 +106,14 @@ public sealed class JobRunnerService : BackgroundService
 
     private static async Task DispatchAsync(
         string jobType, string payloadJson,
-        INotificationSender sender, CancellationToken ct)
+        NotificationDispatchService dispatcher, CancellationToken ct)
     {
         switch (jobType)
         {
             case JobTypes.SendNotification:
             {
                 var payload = JsonSerializer.Deserialize<NotificationJobPayload>(payloadJson)!;
-                var daysRemaining = payload.TargetDate.DayNumber
-                                    - DateOnly.FromDateTime(DateTime.UtcNow).DayNumber;
-
-                var body = daysRemaining switch
-                {
-                    0        => $"{payload.EntityType} event is today: {payload.Title}",
-                    1        => $"Tomorrow: {payload.Title}",
-                    <= 7     => $"In {daysRemaining} days: {payload.Title}",
-                    <= 31    => $"In ~{daysRemaining / 7} week(s): {payload.Title}",
-                    _        => $"In ~{daysRemaining / 30} month(s): {payload.Title}",
-                };
-
-                var notification = new PushNotification(
-                    Title: "HomeGuard reminder",
-                    Body: body,
-                    Url: $"/{payload.EntityType.ToLowerInvariant()}s/{payload.EntityId}",
-                    Tag: $"hg-{payload.EntityType.ToLower(System.Globalization.CultureInfo.InvariantCulture)}-{payload.EntityId}"
-                );
-
-                await sender.SendToAllAsync(notification, ct);
+                await dispatcher.DispatchAsync(payload, HomeClock.Today, ct);
                 break;
             }
 
@@ -124,7 +126,7 @@ public sealed class JobRunnerService : BackgroundService
 // ── Notification scheduler ────────────────────────────────────────────────────
 
 /// <summary>
-/// Runs the <see cref="NotificationSchedulerService"/> once per day at midnight UTC
+/// Runs the <see cref="NotificationSchedulerService"/> once per day at local midnight
 /// to create upcoming notification jobs.
 /// </summary>
 public sealed class NotificationSchedulerHostedService : BackgroundService
@@ -147,9 +149,7 @@ public sealed class NotificationSchedulerHostedService : BackgroundService
         {
             await RunOnceAsync(ct);
 
-            var nextMidnightUtc = DateTime.UtcNow.Date.AddDays(1);
-            var delay = nextMidnightUtc - DateTime.UtcNow;
-            await Task.Delay(delay, ct);
+            await Task.Delay(HomeClock.UntilMidnight(DateTimeOffset.UtcNow), ct);
         }
     }
 
@@ -172,7 +172,7 @@ public sealed class NotificationSchedulerHostedService : BackgroundService
 // ── Recurring rule materialization ──────────────────────────────────────────────
 
 /// <summary>
-/// Runs <see cref="RecurringRuleMaterializationService"/> once per day at midnight UTC,
+/// Runs <see cref="RecurringRuleMaterializationService"/> once per day at local midnight,
 /// before the notification scheduler so freshly materialized Planned records get picked
 /// up by GetDueSoonAsync in the same cycle.
 /// </summary>
@@ -195,9 +195,7 @@ public sealed class RecurringRuleMaterializationHostedService : BackgroundServic
         {
             await RunOnceAsync(ct);
 
-            var nextMidnightUtc = DateTime.UtcNow.Date.AddDays(1);
-            var delay = nextMidnightUtc - DateTime.UtcNow;
-            await Task.Delay(delay, ct);
+            await Task.Delay(HomeClock.UntilMidnight(DateTimeOffset.UtcNow), ct);
         }
     }
 
@@ -220,7 +218,7 @@ public sealed class RecurringRuleMaterializationHostedService : BackgroundServic
 // ── Payment materialization ─────────────────────────────────────────────────────
 
 /// <summary>
-/// Runs <see cref="PaymentMaterializationService"/> once per day at midnight UTC, right
+/// Runs <see cref="PaymentMaterializationService"/> once per day at local midnight, right
 /// alongside the recurring-rule one it mirrors, so freshly materialized Planned payments
 /// get picked up by the same day's notification scheduler and iCal feed.
 /// </summary>
@@ -243,9 +241,7 @@ public sealed class PaymentMaterializationHostedService : BackgroundService
         {
             await RunOnceAsync(ct);
 
-            var nextMidnightUtc = DateTime.UtcNow.Date.AddDays(1);
-            var delay = nextMidnightUtc - DateTime.UtcNow;
-            await Task.Delay(delay, ct);
+            await Task.Delay(HomeClock.UntilMidnight(DateTimeOffset.UtcNow), ct);
         }
     }
 
@@ -314,6 +310,8 @@ public sealed class BlobSyncHostedService : BackgroundService
         var storage = scope.ServiceProvider.GetRequiredService<IBlobStorage>();
         var uow     = scope.ServiceProvider.GetRequiredService<IUnitOfWork>();
 
+        if (!storage.IsRemoteConfigured) return;      // local files are the only copy, by choice
+
         var pending = await repo.GetPendingSyncAsync(ct);
         if (pending.Count == 0) return;
 
@@ -321,11 +319,8 @@ public sealed class BlobSyncHostedService : BackgroundService
 
         foreach (var blob in pending)
         {
-            var success = await storage.SyncToRemoteAsync(blob, ct);
-
-            if (success)
-                blob.MarkSynced(
-                    $"{blob.OwnerEntityId}/{blob.FileName}");
+            if (await storage.SyncToRemoteAsync(blob, ct) is { } remotePath)
+                blob.MarkSynced(remotePath);
             else
                 blob.MarkSyncFailed();
         }

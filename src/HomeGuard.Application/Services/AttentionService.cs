@@ -47,7 +47,7 @@ public sealed class AttentionService
     public async Task<AttentionSummary> GetAsync(
         int horizonDays = DefaultHorizonDays, CancellationToken ct = default)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = HomeClock.Today;
         var horizon = today.AddDays(horizonDays);
 
         // Sequential, not Task.WhenAll: WarrantyService/ServiceRecordService/ContractService

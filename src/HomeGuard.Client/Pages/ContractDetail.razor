@@ -92,7 +92,7 @@
                 @L["Opening_Title"]
             </MudMenuItem>
             <MudMenuItem OnClick="@(() => _revisionDialog.Open())">
-                @L["Revision_Title"]
+                @L[_detail.Revisions.Count == 0 ? "Plan_SetUp" : "Revision_Title"]
             </MudMenuItem>
             @if (c.Kind is ContractKind.Loan or ContractKind.Lease)
             {
@@ -332,6 +332,13 @@
                        opening.InstallmentsPaid, Money(opening.AmountPaid), ShortDate(opening.AsOfDate)]
                 </MudText>
             }
+            @if (_detail.Revisions.Count == 0)
+            {
+                <MudButton Variant="Variant.Outlined" Color="Color.Primary" Class="mb-3"
+                           OnClick="@(() => _revisionDialog.Open())">
+                    @L["Plan_SetUp"]
+                </MudButton>
+            }
             <PaymentSchedule Entries="_schedule"
                              Currency="@c.Currency"
                              OnConfirmPayment="ConfirmPaymentAsync"
@@ -388,6 +395,9 @@
                     ContractId="Id"
                     Kind="c.Kind"
                     Currency="@c.Currency"
+                    StartDate="c.StartDate"
+                    Opening="_detail.Opening"
+                    NextDueDate="_summary?.NextDueDate"
                     Current="@_detail.Revisions.OrderByDescending(r => r.Version).FirstOrDefault()"
                     InstallmentsRemaining="@_summary?.InstallmentsRemaining"
                     CurrentBalance="@_summary?.RemainingBalance"
@@ -450,7 +460,10 @@
 
     private async Task LoadAsync()
     {
-        _loading = true;
+        // Only when showing a different contract. The dialogs live inside the loaded
+        // branch of the markup: swapping it for a progress bar on a reload after saving
+        // destroyed the open dialog, which then stayed on screen, its button disabled.
+        _loading = _detail?.Contract.Id != Id;
 
         var detailTask   = Api.GetAsync(Id);
         var summaryTask  = Api.GetSummaryAsync(Id);

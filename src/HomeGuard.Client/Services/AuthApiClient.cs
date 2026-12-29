@@ -98,10 +98,14 @@ public sealed class AuthApiClient
 
     // ── Session ───────────────────────────────────────────────────────────────
 
+    /// <summary>
+    /// Null means nobody is signed in (401). Anything else that goes wrong throws, so that
+    /// an unreachable or broken server is not mistaken for a signed-out user.
+    /// </summary>
     public async Task<MeDto?> GetMeAsync(CancellationToken ct = default)
     {
         try { return await _http.GetFromJsonAsync<MeDto>("api/auth/me", ct); }
-        catch { return null; }
+        catch (HttpRequestException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Unauthorized) { return null; }
     }
 
     public async Task LogoutAsync(CancellationToken ct = default)

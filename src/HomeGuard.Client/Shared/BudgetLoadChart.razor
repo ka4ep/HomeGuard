@@ -45,8 +45,8 @@
 
                 <div class="hg-budget-chart" style="position:relative">
                     @* Половина и полная высота — единственные ориентиры, без подписанных чисел. *@
-                    <div style="position:absolute; left:0; right:0; bottom:@(PlotHeight)px; border-top:1px solid var(--hg-border-card)"></div>
-                    <div style="position:absolute; left:0; right:0; bottom:@(PlotHeight / 2)px; border-top:1px solid var(--hg-border-card)"></div>
+                    <div style="position:absolute; left:0; right:0; bottom:@(AxisHeight + PlotHeight)px; border-top:1px solid var(--hg-border-card)"></div>
+                    <div style="position:absolute; left:0; right:0; bottom:@(AxisHeight + PlotHeight / 2)px; border-top:1px solid var(--hg-border-card)"></div>
 
                     <div style="display:flex; align-items:flex-end; gap:6px; height:@(ChartHeight)px; position:relative">
                         @foreach (var m in months)
@@ -70,10 +70,10 @@
                                     <span class="hg-budget-value-label" style="visibility:hidden">&nbsp;</span>
                                 }
                                 <div style="width:@(BarWidth)px; height:@(barHeight.ToString(CultureInfo.InvariantCulture))px;
-                                            min-height:2px; border-radius:4px 4px 0 0;
+                                            min-height:2px; flex-shrink:0; border-radius:4px 4px 0 0;
                                             background:@(isPeak ? "var(--hg-today)" : "var(--hg-money)");
                                             opacity:@(selected ? "1" : "0.85")"></div>
-                                <span class="hg-budget-axis-label">@MonthLabel(m.Month)</span>
+                                <span class="hg-budget-axis-label" style="height:@(AxisHeight)px; line-height:@(AxisHeight)px; flex-shrink:0">@MonthLabel(m.Month)</span>
                             </div>
                         }
                     </div>
@@ -118,6 +118,7 @@
 
     private const int BarWidth    = 22;   // ≤24px per the mark spec
     private const int ChartHeight = 140;
+    private const int AxisHeight  = 18;   // the month labels; bars and guide lines both start above it
     private const int PlotHeight  = 96;   // leaves room for the value label above and the month label below
 
     private string? _selectedCurrency;

@@ -46,6 +46,8 @@ public sealed class TimelineInterop : IAsyncDisposable
 
     public Task FitAsync() => _js.InvokeVoidAsync("homeGuardTimeline.fit", _elementId).AsTask();
     public Task FocusTodayAsync() => _js.InvokeVoidAsync("homeGuardTimeline.focusToday", _elementId).AsTask();
+    /// <summary>Above 1 zooms in, below 1 out.</summary>
+    public Task ZoomAsync(double factor) => _js.InvokeVoidAsync("homeGuardTimeline.zoom", _elementId, factor).AsTask();
 
     [JSInvokable]
     public async Task NotifyMaterializeRequested(string ruleId)

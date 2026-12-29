@@ -32,7 +32,7 @@ public sealed class PaymentMaterializationService
 
     public async Task RunAsync(CancellationToken ct = default)
     {
-        var today   = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today   = HomeClock.Today;
         var horizon = today.AddDays(MaterializeDaysAhead);
 
         var contracts = await _contracts.GetActiveWithSchedulesAsync(ct);

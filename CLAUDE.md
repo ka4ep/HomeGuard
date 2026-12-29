@@ -17,7 +17,7 @@ Deployed on a home Linux server. Design aesthetic: family-friendly, not corporat
 | Fonts | Plus Jakarta Sans — Regular (400), Medium (500), SemiBold (600) |
 | Blob storage | NextCloud via WebDAV (planned) |
 | Push | Web Push via VAPID (planned) |
-| Calendar | iCal feed at `/api/calendar/feed.ics` |
+| Calendar | iCal feed at `/api/calendar/<token>/feed.ics` |
 | Notes | Tiptap rich text editor via JS interop (planned) |
 
 ---
@@ -213,7 +213,7 @@ Use `decimal?` for `MeterReading` — covers all cases without loss.
 
 - **Parallel API calls:** `await Task.WhenAll(taskA, taskB, taskC)` then `.Result`
 - **HTML encode** user strings before embedding in timeline content/tooltip: `System.Net.WebUtility.HtmlEncode()`
-- **iCal feed** at `/api/calendar/feed.ics` — no Google Calendar API needed
+- **iCal feed** at `/api/calendar/<token>/feed.ics` — no Google Calendar API needed
 - **iOS Web Push** requires "Add to Home Screen" (iOS 16.4+)
 - **Offline-first** is non-negotiable: IndexedDB outbox queue, idempotent operations, chunked resumable uploads — must be designed in, not retrofitted
 - **Web Push notification timing** configurable per event: 6 months / 1 month / 1 day / day-of

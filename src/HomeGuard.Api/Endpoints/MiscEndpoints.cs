@@ -3,6 +3,9 @@ using HomeGuard.Infrastructure.Calendar;
 using HomeGuard.Infrastructure.Notifications;
 using HomeGuard.Common.Sync;
 using Microsoft.AspNetCore.Mvc;
+using Microsoft.Extensions.Options;
+using System.Security.Cryptography;
+using System.Text;
 
 namespace HomeGuard.Api.Endpoints;
 
@@ -20,9 +23,7 @@ public static class SyncEndpoints
             HttpContext ctx,
             CancellationToken ct) =>
         {
-            // TODO: extract real userId from ClaimsPrincipal once auth is wired.
-            var userId = Guid.Empty;
-            var response = await svc.ProcessBatchAsync(userId, req, ct);
+            var response = await svc.ProcessBatchAsync(ctx.User.UserId() ?? Guid.Empty, req, ct);
             return Results.Ok(response);
         });
     }
@@ -182,18 +183,36 @@ public sealed record ClientErrorReport(
 
 public static class CalendarFeedEndpoints
 {
+    private const string TokenKey = "Calendar:FeedToken";
+
     public static void MapCalendarFeedEndpoint(this WebApplication app)
     {
-        // No auth — Family Wall and NextCloud poll this URL anonymously.
-        // Keep the URL unguessable via the secret token in appsettings if needed.
-        app.MapGet("/api/calendar/feed.ics", async (
-            ICalFeedGenerator generator, CancellationToken ct) =>
+        // Calendar apps cannot sign in, so the secret is part of the address. The feed names
+        // amounts and contract numbers: with no token set it is simply not there.
+        app.MapGet("/api/calendar/{token}/feed.ics", async (
+            string token, IConfiguration config, ICalFeedGenerator generator, CancellationToken ct) =>
         {
+            var expected = config[TokenKey];
+            if (string.IsNullOrWhiteSpace(expected)
+                || !CryptographicOperations.FixedTimeEquals(
+                       Encoding.UTF8.GetBytes(token), Encoding.UTF8.GetBytes(expected)))
+                return Results.NotFound();
+
             var ics = await generator.GenerateAsync(ct);
             return Results.Content(ics, "text/calendar; charset=utf-8");
         })
         .WithTags("Calendar")
         .AllowAnonymous();
+
+        // For Settings: the address to give to a calendar app, or null when the feed is off.
+        app.MapGet("/api/calendar/feed-path", (IConfiguration config) => Results.Ok(new
+        {
+            Path = config[TokenKey] is { } t && !string.IsNullOrWhiteSpace(t)
+                ? $"api/calendar/{Uri.EscapeDataString(t)}/feed.ics"
+                : null,
+        }))
+        .WithTags("Calendar")
+        .RequireAuthorization();
     }
 }
 
@@ -211,8 +230,8 @@ public static class NotificationEndpoints
         grp.MapDelete("/subscribe", Unsubscribe);
 
         // Expose the VAPID public key so the client can build a subscription.
-        grp.MapGet("/vapid-public-key", (IConfiguration config) =>
-            Results.Ok(new { Key = config["WebPush:VapidPublicKey"] }))
+        grp.MapGet("/vapid-public-key", (IOptions<WebPushOptions> push) =>
+            Results.Ok(new { Key = push.Value.IsConfigured ? push.Value.VapidPublicKey : null }))
             .AllowAnonymous();
     }
 
@@ -222,8 +241,9 @@ public static class NotificationEndpoints
         HttpContext ctx,
         CancellationToken ct)
     {
-        // TODO: replace Guid.Empty with real userId from claims.
-        var userId = Guid.Empty;
+        // Reminders are sent person by person, so a device has to belong to someone.
+        if (ctx.User.UserId() is not { } userId) return Results.Forbid();
+
         await sender.RegisterSubscriptionAsync(userId, req.Endpoint, req.P256dh, req.Auth, ct);
         return Results.Created();
     }

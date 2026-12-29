@@ -27,9 +27,11 @@ public interface IScheduledJobRepository : IRepository<ScheduledJob>
         DateTimeOffset now, int limit = 20, CancellationToken ct = default);
 
     /// <summary>
-    /// Returns true if a Pending or Running job with the given
-    /// <paramref name="correlationKey"/> already exists.
-    /// Used to avoid creating duplicate notification jobs.
+    /// True if a job with this key was ever created, whatever became of it — a reminder that
+    /// has already been sent must not be scheduled again.
     /// </summary>
-    Task<bool> ExistsPendingAsync(string correlationKey, CancellationToken ct = default);
+    Task<bool> ExistsAsync(string correlationKey, CancellationToken ct = default);
+
+    /// <summary>Jobs left in Running by a process that stopped halfway through them.</summary>
+    Task<IReadOnlyList<ScheduledJob>> GetRunningAsync(CancellationToken ct = default);
 }

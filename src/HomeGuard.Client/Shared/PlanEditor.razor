@@ -1,0 +1,211 @@
+@namespace HomeGuard.Client.Common
+@using System.Globalization
+@inject IStringLocalizer<Strings> L
+
+@*
+    The plan's fields and the working that goes with them. The summary below is there to be
+    held against the printed schedule before saving: totals and first/last dates are where
+    a mistyped amount or count shows up.
+
+    With no Current revision this describes a plan from its first instalment; with one it
+    describes new terms from a date, shown as before → after.
+*@
+<MudGrid>
+    <MudItem xs="12" sm="4">
+        <DecimalField @bind-Value="Model.InstallmentAmount" @bind-Value:after="NotifyAsync"
+                      Label="@L["Contract_Installment"]" />
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudSelect @bind-Value="Model.IntervalMonths" @bind-Value:after="NotifyAsync"
+                   Label=@(L["Contract_Interval"])>
+            @foreach (var months in Intervals)
+            {
+                var label = IntervalLabel(months);
+                <MudSelectItem Value="@months">@label</MudSelectItem>
+            }
+        </MudSelect>
+    </MudItem>
+    <MudItem xs="12" sm="4">
+        <MudNumericField @bind-Value="Model.InstallmentCount" @bind-Value:after="NotifyAsync"
+                         Immediate="true" Min="1"
+                         Label=@(IsChange ? L["Revision_Count"] : L["Contract_Count"])
+                         HelperText=@(IsChange ? L["Revision_CountHelp"] : L["Contract_CountHelp"]) />
+    </MudItem>
+
+    <MudItem xs="12" sm="6">
+        <MudDatePicker @bind-Date="Model.FirstDateNullable" @bind-Date:after="NotifyAsync"
+                       DateFormat="yyyy-MM-dd" Editable="true"
+                       Label=@(IsChange ? L["Revision_EffectiveFrom"] : L["Contract_FirstDue"])
+                       HelperText=@(IsChange ? L["Revision_EffectiveHelp"] : L["Plan_FirstDueHelp"]) />
+    </MudItem>
+    @if (!IsChange)
+    {
+        <MudItem xs="12" sm="6">
+            <MudNumericField @bind-Value="Model.AlreadyPaid" @bind-Value:after="NotifyAsync"
+                             Immediate="true" Min="0"
+                             Label=@(L["Plan_AlreadyPaid"]) HelperText=@(L["Plan_AlreadyPaidHelp"]) />
+        </MudItem>
+    }
+
+    @if (Kind is ContractKind.Loan or ContractKind.Lease)
+    {
+        <MudItem xs="12" sm="6">
+            <DecimalField @bind-Value="Model.Principal"
+                          Label="@((string)(IsChange ? L["Revision_Principal"] : L["Contract_Principal"]))"
+                          HelperText="@((string)(IsChange ? L["Revision_PrincipalHelp"] : L["Contract_PrincipalHelp"]))" />
+        </MudItem>
+        <MudItem xs="12" sm="6">
+            <DecimalField @bind-Value="Model.InterestRatePercent"
+                          Label="@((string)L["Contract_Rate"])" HelperText="@((string)L["Contract_RateHelp"])" />
+        </MudItem>
+
+        @if (Kind == ContractKind.Lease)
+        {
+            <MudItem xs="12" sm="6">
+                <DecimalField @bind-Value="Model.ResidualAmount"
+                              Label="@((string)L["Contract_Residual"])"
+                              HelperText="@((string)L["Contract_ResidualHelp"])" />
+            </MudItem>
+            <MudItem xs="12" sm="6">
+                <MudDatePicker @bind-Date="Model.ResidualDueDateNullable" Clearable="true"
+                               Label=@(L["Contract_ResidualDue"]) DateFormat="yyyy-MM-dd" />
+            </MudItem>
+        }
+    }
+</MudGrid>
+
+<MudPaper Elevation="0" Class="mt-4 pa-3 hg-plan-preview"
+          Style="background:var(--hg-bg-raised); border-radius:var(--hg-radius-md)">
+    <MudText Typo="Typo.subtitle2" Class="mb-2">@L[IsChange ? "Revision_Preview" : "Plan_Preview"]</MudText>
+
+    <MudSimpleTable Dense="true" Elevation="0" Style="background:transparent">
+        @if (IsChange)
+        {
+            <thead>
+                <tr>
+                    <th></th>
+                    <th style="text-align:right">@L["Revision_Before"]</th>
+                    <th style="text-align:right">@L["Revision_After"]</th>
+                </tr>
+            </thead>
+        }
+        <tbody>
+            @foreach (var row in IsChange ? ChangeRows() : NewPlanRows())
+            {
+                <tr>
+                    <td>@row.Label</td>
+                    @if (IsChange)
+                    {
+                        <td class="hg-tabular" style="text-align:right; color:var(--hg-text-muted)">@row.Before</td>
+                    }
+                    <td class="hg-tabular"
+                        style="text-align:right; font-weight:600; @(IsChange && row.Before != row.After ? "color:var(--hg-money)" : "")">
+                        @row.After
+                    </td>
+                </tr>
+            }
+        </tbody>
+    </MudSimpleTable>
+
+    @if (Model.InstallmentCount is null && Current?.InstallmentCount is null)
+    {
+        <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+            @L["Revision_OpenEndedNote"]
+        </MudText>
+    }
+</MudPaper>
+
+@code {
+    [Parameter, EditorRequired] public PlanFormModel Model { get; set; } = null!;
+    [Parameter, EditorRequired] public ContractKind Kind { get; set; }
+    [Parameter, EditorRequired] public string Currency { get; set; } = "EUR";
+
+    /// <summary>Used as the first instalment date while that field is left empty.</summary>
+    [Parameter] public DateOnly StartDate { get; set; }
+
+    /// <summary>The revision in force, when this is a change to it.</summary>
+    [Parameter] public PlanRevisionDto? Current { get; set; }
+
+    /// <summary>How many instalments the plan in force still has to run.</summary>
+    [Parameter] public int? InstallmentsRemaining { get; set; }
+
+    /// <summary>Lets the dialog around this re-evaluate its buttons.</summary>
+    [Parameter] public EventCallback Changed { get; set; }
+
+    private static readonly int[] Intervals = [1, 3, 6, 12];
+
+    private bool IsChange => Current is not null;
+
+    private Task NotifyAsync() => Changed.InvokeAsync();
+
+    private sealed record Row(string Label, string Before, string After);
+
+    private IEnumerable<Row> NewPlanRows()
+    {
+        var first  = Model.FirstDate(StartDate);
+        var count  = Model.InstallmentCount;
+        var amount = Model.InstallmentAmount;
+        var paid   = Model.AlreadyPaid ?? 0;
+        var left   = count is { } c ? Math.Max(c - paid, 0) : (int?)null;
+
+        Row Line(string key, string value) => new(L[key], string.Empty, value);
+
+        yield return Line("Contract_FirstDue", Date(first));
+        yield return Line("Revision_LastDue",
+            count is { } n and > 0 ? Date(first.AddMonths((n - 1) * Model.IntervalMonths)) : "—");
+        yield return Line("Plan_TotalCount", count?.ToString(CultureInfo.CurrentCulture) ?? "∞");
+        if (paid > 0)
+            yield return Line("Plan_Paid", CountAndSum(paid, amount));
+        yield return Line("Contract_NextPayment",
+            left == 0 ? "—" : Date(first.AddMonths(paid * Model.IntervalMonths)));
+        yield return Line("Revision_RemainingTotal", left is { } l ? CountAndSum(l, amount) : "—");
+        yield return Line("Plan_Total",
+            count is { } total && amount is { } a ? Money(total * a) : "—");
+    }
+
+    private IEnumerable<Row> ChangeRows()
+    {
+        var beforeAmount = Current?.EffectiveInstallment;
+        var afterAmount  = Model.InstallmentAmount;
+        var beforeLeft   = Current?.InstallmentCount is null ? null : InstallmentsRemaining ?? Current.InstallmentCount;
+        var afterLeft    = Model.InstallmentCount;
+
+        yield return new Row(L["Contract_Installment"],
+            beforeAmount is { } b ? Money(b) : "—",
+            afterAmount  is { } a ? Money(a) : "—");
+
+        yield return new Row(L["Contract_Interval"],
+            Current is null ? "—" : IntervalLabel(Current.IntervalMonths),
+            IntervalLabel(Model.IntervalMonths));
+
+        yield return new Row(L["Revision_Remaining"],
+            beforeLeft?.ToString(CultureInfo.CurrentCulture) ?? "∞",
+            afterLeft?.ToString(CultureInfo.CurrentCulture) ?? "∞");
+
+        yield return new Row(L["Revision_LastDue"],
+            Current is { InstallmentCount: { } total }
+                ? Date(Current.FirstDueDate.AddMonths((total - 1) * Current.IntervalMonths))
+                : "—",
+            afterLeft is { } n and > 0
+                ? Date(Model.FirstDate(StartDate).AddMonths((n - 1) * Model.IntervalMonths))
+                : "—");
+
+        // Only worked out when both the count and the amount are known — otherwise it
+        // would be an invented number.
+        yield return new Row(L["Revision_RemainingTotal"],
+            beforeLeft is { } bl && beforeAmount is { } ba ? Money(bl * ba) : "—",
+            afterLeft  is { } al && afterAmount  is { } aa ? Money(al * aa) : "—");
+    }
+
+    private string CountAndSum(int count, decimal? amount)
+        => amount is { } a
+            ? L["Plan_CountAndSum", count, Money(count * a)]
+            : count.ToString(CultureInfo.CurrentCulture);
+
+    private string IntervalLabel(int months) => ContractFormat.IntervalLabel(L, months);
+
+    private static string Date(DateOnly date) => date.ToString("d", CultureInfo.CurrentCulture);
+
+    private string Money(decimal amount)
+        => $"{amount.ToString("N2", CultureInfo.CurrentCulture)} {ContractFormat.CurrencySymbol(Currency)}";
+}

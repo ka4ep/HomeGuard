@@ -5,7 +5,10 @@
 window.homeGuardTimeline = {
     _instances: {},
 
-    LW: 170,   // label column width
+    LW: 170,          // label column width
+    LW_NARROW: 104,   // ... on a phone, where 170 would take half the screen
+    NARROW: 520,
+    DRAG_START: 5,    // px a pointer must travel before a press becomes a pan
     RH: 50,    // row height
     BTN: 28,   // event button size (square)
     MS: 86400000,
@@ -46,6 +49,23 @@ window.homeGuardTimeline = {
         const inst = this._instances[elementId];
         if (!inst) return;
         inst.rows = this._parseRows(rowsJson);
+
+        // The card describes an event that may have changed or gone (a prediction just
+        // turned into a planned record): point it at the new data, or close it.
+        if (inst.selEv) {
+            const id = inst.selEv.ev.id;
+            const row = inst.rows.find(r => r.events.some(e => e.id === id));
+            inst.selEv = row ? { ev: row.events.find(e => e.id === id), row } : null;
+            inst.updateCard();
+        }
+        inst.render();
+    },
+
+    // factor > 1 zooms in, around the middle of the visible range.
+    zoom(elementId, factor) {
+        const inst = this._instances[elementId];
+        if (!inst) return;
+        this._zoomAt(inst, inst.tw / 2, 1 / factor);
         inst.render();
     },
 
@@ -67,8 +87,10 @@ window.homeGuardTimeline = {
         const inst = this._instances[elementId];
         if (!inst) return;
         inst.resizeObserver.disconnect();
-        window.removeEventListener('mousemove', inst.onWindowMouseMove);
-        window.removeEventListener('mouseup', inst.onWindowMouseUp);
+        cancelAnimationFrame(inst.frame);
+        window.removeEventListener('pointermove', inst.onPointerMove);
+        window.removeEventListener('pointerup', inst.onPointerEnd);
+        window.removeEventListener('pointercancel', inst.onPointerEnd);
         inst.host.innerHTML = '';
         delete this._instances[elementId];
     },
@@ -91,6 +113,7 @@ window.homeGuardTimeline = {
     },
 
     _fitToData(inst) {
+        this._measure(inst);
         const dates = inst.rows.flatMap(r => r.events.map(e => e.dateObj.getTime()));
         if (dates.length === 0) {
             inst.vs = new Date().getTime() - 365 * this.MS;
@@ -115,19 +138,20 @@ window.homeGuardTimeline = {
 
     _fmtSpan(days) {
         if (days <= 0) return '';
-        if (days < 7) return `${days}d`;
-        if (days < 30) return `${Math.round(days / 7)}w`;
+        if (days < 7) return this._fmtUnit(days, 'day');
+        if (days < 30) return this._fmtUnit(Math.round(days / 7), 'week');
         // Rounding the month count can itself hit 12 (e.g. a 2-years-minus-a-day warranty
         // span) — that must carry into a year rather than ever displaying "12mo".
-        if (days < 365) {
-            const m = Math.round(days / 30);
-            return m >= 12 ? '1y' : `${m}mo`;
-        }
-        const y = Math.floor(days / 365);
-        let m = Math.round((days % 365) / 30);
-        let years = y;
-        if (m >= 12) { years += 1; m = 0; }
-        return m ? `${years}y ${m}mo` : `${years}y`;
+        const months = days < 365 ? Math.round(days / 30) : Math.round((days % 365) / 30);
+        const years = Math.floor(days / 365) + (months >= 12 ? 1 : 0);
+        return [
+            years ? this._fmtUnit(years, 'year') : '',
+            months % 12 ? this._fmtUnit(months, 'month') : '',
+        ].filter(Boolean).join(' ');
+    },
+
+    _fmtUnit(n, unit) {
+        return new Intl.NumberFormat(this._locale, { style: 'unit', unit, unitDisplay: 'narrow' }).format(n);
     },
 
     _fmtDate(d) {
@@ -141,7 +165,6 @@ window.homeGuardTimeline = {
     // ── Instance construction ───────────────────────────────────────────────
 
     _buildInstance(host) {
-        const LW = this.LW, BTN = this.BTN;
         host.classList.add('hg-tl');
         host.innerHTML = `
             <div class="hg-tl-grid">
@@ -185,14 +208,20 @@ window.homeGuardTimeline = {
             cardActions: host.querySelector('.hg-tl-card-actions'),
             cardClose: host.querySelector('.hg-tl-card-close'),
             rows: [],
-            vs: 0, mpp: 1, tw: 900,
-            selEv: null, hovId: null,
-            dragging: false, dragAnchor: null, mousePos: null,
+            vs: 0, mpp: 1, tw: 900, lw: this.LW,
+            selEv: null, hovId: null, mousePos: null, frame: 0,
+            pointers: new Map(),   // pressed pointers: id -> clientX
+            gesture: null,         // the pan or pinch in progress
         };
 
-        inst.labelHeader.style.width = inst.labelHeader.style.minWidth = LW + 'px';
-
-        inst.render = () => this._render(inst);
+        // A drag fires far more events than the screen has frames; one render per frame is enough.
+        inst.render = () => {
+            if (inst.frame) return;
+            inst.frame = requestAnimationFrame(() => {
+                inst.frame = 0;
+                this._render(inst);
+            });
+        };
         inst.updateOverlay = () => this._updateOverlay(inst);
         inst.updateBadge = () => this._updateBadge(inst);
         inst.updateCard = () => this._updateCard(inst);
@@ -200,55 +229,92 @@ window.homeGuardTimeline = {
         inst.resizeObserver = new ResizeObserver(() => inst.render());
         inst.resizeObserver.observe(inst.grid);
 
-        inst.rowsContainer.addEventListener('mousedown', e => {
-            if (e.button !== 0) return;
-            const rect = inst.rowsContainer.getBoundingClientRect();
-            const tx = e.clientX - rect.left - LW;
-            if (tx < 0) return;
-            inst.dragging = true;
-            inst.dragAnchor = { x: e.clientX, vs: inst.vs };
-            inst.rowsContainer.style.cursor = 'grabbing';
-            e.preventDefault();
+        // ── Pan and pinch: mouse, touch and pen alike ────────────────────────
+        // CSS leaves vertical swipes to the page (touch-action: pan-y); when the browser
+        // takes one over it says so with pointercancel.
+        const startGesture = () => {
+            const xs = [...inst.pointers.values()];
+            inst.gesture = xs.length === 0 ? null : {
+                active: false,
+                x: this._mid(xs), spread: this._spread(xs),
+                vs: inst.vs, mpp: inst.mpp,
+            };
+        };
+
+        inst.rowsContainer.addEventListener('pointerdown', e => {
+            if (e.pointerType === 'mouse' && e.button !== 0) return;
+            if (e.clientX - inst.rowsContainer.getBoundingClientRect().left < inst.lw) return;
+            inst.pointers.set(e.pointerId, e.clientX);
+            startGesture();
         });
 
-        inst.onWindowMouseMove = e => {
+        inst.onPointerMove = e => {
             const rect = inst.rowsContainer.getBoundingClientRect();
-            const tx = e.clientX - rect.left - LW;
-            const inGrid = tx >= 0 && tx <= inst.tw && e.clientY >= rect.top && e.clientY <= rect.bottom;
-            inst.mousePos = inGrid ? { tx } : null;
-            if (inst.dragging && inst.dragAnchor) {
-                inst.vs = inst.dragAnchor.vs - (e.clientX - inst.dragAnchor.x) * inst.mpp;
-                inst.render();
-            } else if (!inst.hovId) {
-                inst.updateOverlay();
-            }
-        };
-        window.addEventListener('mousemove', inst.onWindowMouseMove);
 
-        inst.onWindowMouseUp = () => {
-            if (inst.dragging) {
-                inst.dragging = false;
-                inst.dragAnchor = null;
-                inst.rowsContainer.style.cursor = 'grab';
+            // A finger has no hover: the cursor line is for the mouse only.
+            if (e.pointerType === 'mouse') {
+                const tx = e.clientX - rect.left - inst.lw;
+                const inGrid = tx >= 0 && tx <= inst.tw && e.clientY >= rect.top && e.clientY <= rect.bottom;
+                inst.mousePos = inGrid ? { tx } : null;
             }
+
+            // Released where nobody told us, e.g. outside the window before the pan began.
+            if (e.pointerType === 'mouse' && !e.buttons) inst.onPointerEnd(e);
+
+            if (!inst.pointers.has(e.pointerId)) {
+                if (e.pointerType === 'mouse' && !inst.hovId) inst.updateOverlay();
+                return;
+            }
+
+            inst.pointers.set(e.pointerId, e.clientX);
+            const g = inst.gesture;
+            const xs = [...inst.pointers.values()];
+            const x = this._mid(xs), spread = this._spread(xs);
+
+            if (!g.active) {
+                if (Math.max(Math.abs(x - g.x), Math.abs(spread - g.spread)) < this.DRAG_START) return;
+                g.active = true;
+                inst.rowsContainer.style.cursor = 'grabbing';
+                // Rendering replaces the element under the finger; the container stays.
+                inst.pointers.forEach((_, id) => inst.rowsContainer.setPointerCapture(id));
+            }
+
+            // The date that was under the fingers stays under them.
+            const at = g.vs + (g.x - rect.left - inst.lw) * g.mpp;
+            if (xs.length > 1) inst.mpp = this._clampMpp(g.mpp * Math.max(g.spread, 20) / Math.max(spread, 20));
+            inst.vs = at - (x - rect.left - inst.lw) * inst.mpp;
+            inst.render();
         };
-        window.addEventListener('mouseup', inst.onWindowMouseUp);
+        window.addEventListener('pointermove', inst.onPointerMove);
+
+        inst.onPointerEnd = e => {
+            if (!inst.pointers.delete(e.pointerId)) return;
+            inst.rowsContainer.style.cursor = '';
+            startGesture();                      // the finger left on screen goes on panning
+        };
+        window.addEventListener('pointerup', inst.onPointerEnd);
+        window.addEventListener('pointercancel', inst.onPointerEnd);
 
         inst.rowsContainer.addEventListener('mouseleave', () => {
             inst.mousePos = null;
             inst.updateOverlay();
         });
 
+        // The plain wheel belongs to the page. Ctrl/Cmd + wheel zooms, which is also what a
+        // touchpad pinch arrives as; a sideways wheel pans.
         inst.grid.addEventListener('wheel', e => {
-            e.preventDefault();
-            const rect = inst.rowsContainer.getBoundingClientRect();
-            const tx = e.clientX - rect.left - LW;
+            const tx = e.clientX - inst.rowsContainer.getBoundingClientRect().left - inst.lw;
             if (tx < 0 || tx > inst.tw) return;
-            const anchor = inst.vs + tx * inst.mpp;
-            const f = e.deltaY > 0 ? this.ZOOM_FACTOR : 1 / this.ZOOM_FACTOR;
-            const nm = Math.max(this.MIN_MPP, Math.min(this.MAX_MPP, inst.mpp * f));
-            inst.mpp = nm;
-            inst.vs = anchor - tx * nm;
+
+            const sideways = e.shiftKey ? (e.deltaX || e.deltaY) : e.deltaX;
+            if (e.ctrlKey || e.metaKey)
+                this._zoomAt(inst, tx, e.deltaY > 0 ? this.ZOOM_FACTOR : 1 / this.ZOOM_FACTOR);
+            else if (e.shiftKey || Math.abs(sideways) > Math.abs(e.deltaY))
+                inst.vs += sideways * inst.mpp;
+            else
+                return;
+
+            e.preventDefault();
             inst.render();
         }, { passive: false });
 
@@ -259,6 +325,23 @@ window.homeGuardTimeline = {
         });
 
         return inst;
+    },
+
+    _mid(xs) { return xs.reduce((sum, x) => sum + x, 0) / xs.length; },
+    _spread(xs) { return Math.max(...xs) - Math.min(...xs); },
+    _clampMpp(mpp) { return Math.max(this.MIN_MPP, Math.min(this.MAX_MPP, mpp)); },
+
+    _zoomAt(inst, tx, factor) {
+        const anchor = inst.vs + tx * inst.mpp;
+        inst.mpp = this._clampMpp(inst.mpp * factor);
+        inst.vs = anchor - tx * inst.mpp;
+    },
+
+    _measure(inst) {
+        const width = inst.grid.clientWidth;
+        inst.lw = width < this.NARROW ? this.LW_NARROW : this.LW;
+        inst.tw = width - inst.lw;
+        inst.labelHeader.style.width = inst.labelHeader.style.minWidth = inst.lw + 'px';
     },
 
     // ── Rendering ────────────────────────────────────────────────────────────
@@ -274,40 +357,54 @@ window.homeGuardTimeline = {
         return pos;
     },
 
+    // Steps of the axis, finest first. Weeks start on Monday, the rest on the 1st.
+    TICK_STEPS: [
+        { days: 7, minPx: 54 }, { days: 14, minPx: 54 },
+        { months: 1, minPx: 48 }, { months: 2, minPx: 48 }, { months: 3, minPx: 48 }, { months: 6, minPx: 48 },
+        { months: 12, minPx: 48 }, { months: 24, minPx: 48 }, { months: 60, minPx: 48 }, { months: 120, minPx: 48 },
+    ],
+
     _getTicks(inst) {
-        const ve = inst.vs + inst.mpp * inst.tw;
-        const dv = (ve - inst.vs) / this.MS;
-        const iv = dv < 30 ? 7 : dv < 90 ? 14 : dv < 200 ? 30 : dv < 400 ? 60 : dv < 800 ? 90 : dv < 1500 ? 180 : 365;
-        const ivMs = iv * this.MS;
-        const s = Math.ceil(inst.vs / ivMs) * ivMs;
-        const raw = [];
-        for (let t = s; t <= ve + ivMs; t += ivMs) raw.push(new Date(t));
-        const filtered = [];
-        let lastX = -Infinity;
-        raw.forEach(t => {
-            const x = this._toX(inst, t);
-            if (x >= -20 && x <= inst.tw + 20 && x - lastX >= 64) {
-                filtered.push(t);
-                lastX = x;
-            }
-        });
-        return filtered;
+        const step = this.TICK_STEPS.find(s =>
+            (s.days || s.months * 30.4) * this.MS / inst.mpp >= s.minPx) || this.TICK_STEPS.at(-1);
+        const first = new Date(inst.vs), end = inst.vs + inst.mpp * inst.tw;
+
+        // Calendar arithmetic rather than milliseconds: months differ in length, and so do
+        // the days on which the clocks change.
+        let at;
+        if (step.days) {
+            const monday = new Date(2024, 0, 1);
+            const weeks = step.days / 7;
+            const n = Math.floor(Math.round((first - monday) / this.MS) / step.days);
+            at = i => new Date(2024, 0, 1 + (n + i) * 7 * weeks);
+        } else {
+            const n = Math.floor((first.getFullYear() * 12 + first.getMonth()) / step.months);
+            at = i => new Date(0, (n + i) * step.months - 1900 * 12, 1);
+        }
+
+        const dates = [];
+        for (let i = 0; at(i).getTime() <= end; i++)
+            if (at(i).getTime() >= inst.vs) dates.push(at(i));
+        return { step, dates };
     },
 
-    _fmtTick(inst, d) {
-        const dv = inst.mpp * inst.tw / this.MS;
-        if (dv > 1200) return `'${String(d.getFullYear()).slice(2)}`;
-        if (dv > 400) return d.toLocaleDateString('en-GB', { month: '2-digit', year: '2-digit' });
-        if (dv > 100) return d.toLocaleDateString('en-GB', { month: 'short', year: '2-digit' });
-        return d.toLocaleDateString('en-GB', { day: 'numeric', month: 'short' });
+    _fmtTick(step, d) {
+        if (step.days) return d.toLocaleDateString(this._locale, { day: 'numeric', month: 'short' });
+        if (d.getMonth() === 0) return String(d.getFullYear());
+        return d.toLocaleDateString(this._locale, { month: 'short' });
     },
 
     _render(inst) {
-        const LW = this.LW, BTN = this.BTN, RH = this.RH;
-        inst.tw = inst.grid.clientWidth - LW;
+        const BTN = this.BTN, RH = this.RH;
+        this._measure(inst);
         if (inst.tw <= 0) return;
 
-        const ticks = this._getTicks(inst);
+        // Every element is about to be replaced, so the hovered one will never say goodbye.
+        inst.hovId = null;
+
+        const { step, dates: ticks } = this._getTicks(inst);
+        const y1 = new Date(inst.vs).getFullYear(), y2 = new Date(inst.vs + inst.tw * inst.mpp).getFullYear();
+        inst.labelHeader.textContent = y1 === y2 ? y1 : `${y1} – ${y2}`;
         const today = new Date();
         const todayX = this._toX(inst, today);
 
@@ -318,7 +415,7 @@ window.homeGuardTimeline = {
             const el = document.createElement('div');
             el.className = 'hg-tl-axis-tick';
             el.style.left = x + 'px';
-            el.innerHTML = `<span>${this._fmtTick(inst, t)}</span><div></div>`;
+            el.innerHTML = `<span>${this._fmtTick(step, t)}</span><div></div>`;
             inst.axisArea.appendChild(el);
         });
         if (todayX >= 0 && todayX <= inst.tw) {
@@ -337,7 +434,7 @@ window.homeGuardTimeline = {
 
             const lc = document.createElement('div');
             lc.className = 'hg-tl-label-cell';
-            lc.style.cssText = `width:${LW}px;min-width:${LW}px`;
+            lc.style.cssText = `width:${inst.lw}px;min-width:${inst.lw}px`;
             if (row.group) {
                 const g = document.createElement('div');
                 g.className = 'hg-tl-lgroup';
@@ -379,7 +476,7 @@ window.homeGuardTimeline = {
                 mkEl.addEventListener('mouseenter', () => {
                     inst.hovId = `mk-${row.id}-${mi}`;
                     mkEl.classList.add('hg-tl-meter-mark-hov');
-                    const src = mk.source ? ` · ${this._esc(mk.source.toLowerCase())}` : '';
+                    const src = mk.source ? ` · ${this._statuses[mk.source] || mk.source}` : '';
                     inst.dateBadge.textContent =
                         `${this._fmtDate(mk.dateObj)} · ${this._fmtNum(mk.value)}${mk.unit ? ' ' + mk.unit : ''}${src}`;
                     inst.dateBadge.style.display = 'block';
@@ -406,10 +503,10 @@ window.homeGuardTimeline = {
                 const cx = Math.max(0, x1), ce = Math.min(inst.tw, x2), cw = ce - cx;
                 if (cw < 1) return;
 
-                const days = (nev.dateObj - ev.dateObj) / this.MS;
+                const days = Math.round((nev.dateObj - ev.dateObj) / this.MS);   // a clock change makes it uneven
                 const ts = this._fmtSpan(days);
                 const delta = (ev.meterReading != null && nev.meterReading != null && nev.meterReading > ev.meterReading)
-                    ? `+${this._fmtNum(nev.meterReading - ev.meterReading)}${nev.meterUnit ? ' ' + this._esc(nev.meterUnit) : ''}`
+                    ? `+${this._fmtNum(nev.meterReading - ev.meterReading)}${nev.meterUnit ? ' ' + nev.meterUnit : ''}`
                     : null;
                 const label = [ts, delta].filter(Boolean).join(' · ');
                 const pred = nev.isPredicted;
@@ -469,7 +566,7 @@ window.homeGuardTimeline = {
                     btn.style.transform = 'scale(1.15)';
                     btn.style.boxShadow = `0 2px 8px ${base}66`;
                     inst.dateBadge.textContent = this._fmtDate(ev.dateObj) +
-                        (ev.meterReading != null ? ` · ${this._fmtNum(ev.meterReading)}${ev.meterUnit ? ' ' + this._esc(ev.meterUnit) : ''}` : '');
+                        (ev.meterReading != null ? ` · ${this._fmtNum(ev.meterReading)}${ev.meterUnit ? ' ' + ev.meterUnit : ''}` : '');
                     inst.dateBadge.style.display = 'block';
                 });
                 btn.addEventListener('mouseleave', () => {
@@ -479,7 +576,6 @@ window.homeGuardTimeline = {
                     btn.style.boxShadow = isSel ? `0 0 0 3px ${base}55` : 'none';
                     inst.updateBadge();
                 });
-                btn.addEventListener('mousedown', e => e.stopPropagation());
                 btn.addEventListener('click', () => {
                     inst.hovId = null;
                     inst.selEv = (inst.selEv && inst.selEv.ev.id === ev.id) ? null : { ev, row };
@@ -512,8 +608,8 @@ window.homeGuardTimeline = {
                     inst.hovId = ev.id;
                     btn.style.background = base;
                     btn.style.transform = 'scale(1.25)';
-                    inst.dateBadge.textContent = `Planned · ${this._fmtDate(ev.dateObj)}` +
-                        (ev.meterReading != null ? ` · ${this._fmtNum(ev.meterReading)}${ev.meterUnit ? ' ' + this._esc(ev.meterUnit) : ''}` : '');
+                    inst.dateBadge.textContent = `${this._statuses.Planned || 'Planned'} · ${this._fmtDate(ev.dateObj)}` +
+                        (ev.meterReading != null ? ` · ${this._fmtNum(ev.meterReading)}${ev.meterUnit ? ' ' + ev.meterUnit : ''}` : '');
                     inst.dateBadge.style.display = 'block';
                 });
                 btn.addEventListener('mouseleave', () => {
@@ -522,7 +618,6 @@ window.homeGuardTimeline = {
                     btn.style.transform = 'scale(1)';
                     inst.updateBadge();
                 });
-                btn.addEventListener('mousedown', e => e.stopPropagation());
                 btn.addEventListener('click', () => {
                     inst.hovId = null;
                     inst.selEv = (inst.selEv && inst.selEv.ev.id === ev.id) ? null : { ev, row };
@@ -543,7 +638,7 @@ window.homeGuardTimeline = {
         const h = inst.rowsContainer.offsetHeight;
         inst.cursorOverlay.style.height = h + 'px';
         if (inst.mousePos && !inst.hovId) {
-            inst.cursorLine.style.left = (this.LW + inst.mousePos.tx) + 'px';
+            inst.cursorLine.style.left = (inst.lw + inst.mousePos.tx) + 'px';
             inst.cursorLine.style.height = h + 'px';
             inst.cursorLine.style.display = 'block';
         } else {

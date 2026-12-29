@@ -147,7 +147,7 @@ else
                     <MudTextField @bind-Value="_warrantyForm.ContractNumber" Label=@(L["Warranty_ContractNumber"]) />
                 </MudItem>
                 <MudItem xs="12" sm="6">
-                    <MudNumericField @bind-Value="_warrantyForm.Cost" Label="@L["Warranty_Cost"]" Format="F2"
+                    <DecimalField @bind-Value="_warrantyForm.Cost" Label="@L["Warranty_Cost"]" Format="0.00"
                                      Adornment="Adornment.Start" AdornmentText="€" />
                 </MudItem>
                 <MudItem xs="12">

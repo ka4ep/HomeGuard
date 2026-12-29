@@ -4,6 +4,7 @@ using HomeGuard.Domain.Entities;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
+using System.Net;
 using System.Text.Json;
 using WebPush;
 
@@ -18,6 +19,12 @@ public sealed class WebPushOptions
 
     /// <summary>mailto: or https: URI identifying the server operator.</summary>
     public string VapidSubject { get; set; } = "mailto:admin@homeguard.local";
+
+    /// <summary>False for empty values and for the placeholders in appsettings.json.</summary>
+    public bool IsConfigured => IsKey(VapidPublicKey) && IsKey(VapidPrivateKey);
+
+    private static bool IsKey(string? value)
+        => !string.IsNullOrWhiteSpace(value) && !value.StartsWith("REPLACE_", StringComparison.Ordinal);
 }
 
 /// <summary>
@@ -66,6 +73,7 @@ public sealed class WebPushNotificationSender : INotificationSender
 
         if (existing is not null)
         {
+            existing.UserId   = userId;      // whoever is signed in on the device now
             existing.P256dh   = p256dh;
             existing.Auth     = auth;
             existing.UpdatedAt = DateTimeOffset.UtcNow;
@@ -120,6 +128,7 @@ public sealed class WebPushNotificationSender : INotificationSender
             _options.VapidPrivateKey);
 
         var client = new WebPushClient();
+        List<Exception>? retryable = null;
 
         foreach (var sub in subscriptions)
         {
@@ -129,19 +138,32 @@ public sealed class WebPushNotificationSender : INotificationSender
                 await client.SendNotificationAsync(subscription, payload, vapidDetails, ct);
                 _logger.LogDebug("Push sent to endpoint {Endpoint}", sub.Endpoint[..Math.Min(30, sub.Endpoint.Length)]);
             }
-            catch (WebPushException ex) when (ex.StatusCode == System.Net.HttpStatusCode.Gone)
+            catch (WebPushException ex) when (ex.StatusCode is HttpStatusCode.Gone or HttpStatusCode.NotFound)
             {
                 // Subscription expired — remove it.
                 _logger.LogInformation("Removing expired push subscription: {Endpoint}", sub.Endpoint[..Math.Min(30, sub.Endpoint.Length)]);
                 _db.Set<PushSubscriptionEntity>().Remove(sub);
             }
+            catch (OperationCanceledException) when (ct.IsCancellationRequested)
+            {
+                throw;
+            }
             catch (Exception ex)
             {
                 _logger.LogError(ex, "Failed to send push notification to {Endpoint}", sub.Endpoint[..Math.Min(30, sub.Endpoint.Length)]);
+
+                // The push service refusing the request itself (bad keys, malformed message)
+                // will refuse it again; everything else is worth another attempt.
+                if (ex is not WebPushException { StatusCode: >= HttpStatusCode.BadRequest and < HttpStatusCode.InternalServerError and not (HttpStatusCode.RequestTimeout or HttpStatusCode.TooManyRequests) })
+                    (retryable ??= []).Add(ex);
             }
         }
 
         await _db.SaveChangesAsync(ct);
+
+        if (retryable is not null)
+            throw new InvalidOperationException(
+                $"Push failed for {retryable.Count} device(s): {retryable[0].Message}", retryable[0]);
     }
 }
 

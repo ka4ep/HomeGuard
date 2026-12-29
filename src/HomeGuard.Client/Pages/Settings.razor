@@ -195,6 +195,31 @@
     </MudCardActions>
 </MudCard>
 
+@* ── Calendar feed ─────────────────────────────────────────────────────────── *@
+<MudCard Elevation="1" Class="mb-4">
+    <MudCardHeader>
+        <CardHeaderContent>
+            <MudText Typo="Typo.h6">
+                <MudIcon Icon="@Icons.Material.Filled.CalendarMonth" Class="mr-1" />
+                @L["Settings_Calendar"]
+            </MudText>
+        </CardHeaderContent>
+    </MudCardHeader>
+    <MudCardContent>
+        @if (_feedUrl is null)
+        {
+            <MudText Color="Color.Secondary">@L["Settings_CalendarOff"]</MudText>
+        }
+        else
+        {
+            <MudTextField T="string" Value="@_feedUrl" ReadOnly="true" Label="@((string)L["Settings_CalendarUrl"])" />
+            <MudText Typo="Typo.caption" Color="Color.Secondary" Class="mt-2 d-block">
+                @L["Settings_CalendarHelp"]
+            </MudText>
+        }
+    </MudCardContent>
+</MudCard>
+
 @code {
     private string LastDeviceHint => L["Settings_CannotRemoveLast"];
     private string RevokeHint      => L["Settings_RevokeDevice"];
@@ -220,11 +245,15 @@
     private PushStatus _pushStatus  = PushStatus.Default;
     private bool       _subscribing;
 
+    // Calendar feed address, token included; null while the server has none set.
+    private string? _feedUrl;
+
     protected override async Task OnInitializedAsync()
     {
         _credentials  = await AuthApi.GetCredentialsAsync();
         _pendingCount = await Outbox.PendingCountAsync();
         _pushStatus   = await GetPushStatusAsync();
+        _feedUrl      = await NotificationApi.GetCalendarFeedUrlAsync();
     }
 
     // ── Add device ────────────────────────────────────────────────────────────

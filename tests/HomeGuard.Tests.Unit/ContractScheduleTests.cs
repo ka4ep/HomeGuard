@@ -1,3 +1,4 @@
+using HomeGuard.Application;
 using FluentAssertions;
 using HomeGuard.Application.Services;
 using HomeGuard.Domain.Entities;
@@ -206,7 +207,7 @@ public sealed class ContractScheduleTests
     public void An_overdue_planned_payment_is_counted_as_overdue()
     {
         var contract = Loan();
-        var longAgo  = DateOnly.FromDateTime(DateTime.UtcNow).AddMonths(-2);
+        var longAgo  = HomeClock.Today.AddMonths(-2);
         contract.AddPayment(Payment.CreatePlanned(contract.Id, longAgo, 250m));
 
         ContractService.BuildSummary(contract).OverdueCount.Should().Be(1);

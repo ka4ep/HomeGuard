@@ -2,12 +2,18 @@
 # Работает с Podman и Docker.
 
 # ── Stage 1: base runtime ─────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/aspnet:10.0 AS base
+# Базовые образы закреплены тегом И digest (индекс мульти-архитектур), чтобы сборка
+# была воспроизводимой. Обновление: новый тег + digest из
+#   curl -sI -H "Accept: application/vnd.docker.distribution.manifest.list.v2+json" \
+#     https://mcr.microsoft.com/v2/dotnet/aspnet/manifests/<тег>   (Docker-Content-Digest)
+# Версии рантайма и SDK держать в ногу с пакетами 10.0.x в Directory.Packages.props.
+# global.json требует SDK >= 10.0.400 — 10.0.404 подходит.
+FROM mcr.microsoft.com/dotnet/aspnet:10.0.15@sha256:aac50ceef10391e78a899e3d2ccd00bbafa2dcb56ccf4586cbccf00edb84fc21 AS base
 WORKDIR /app
 EXPOSE 8080
 
 # ── Stage 2: build ────────────────────────────────────────────────────────────
-FROM mcr.microsoft.com/dotnet/sdk:10.0 AS build
+FROM mcr.microsoft.com/dotnet/sdk:10.0.404@sha256:8c6edfb26c85153f236d26efebd9ad349aec403583f343f201ee67838b23658d AS build
 ARG BUILD_CONFIGURATION=Release
 WORKDIR /src
 

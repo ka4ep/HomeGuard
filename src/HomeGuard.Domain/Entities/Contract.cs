@@ -135,6 +135,36 @@ public sealed class Contract : Entity
 
     public bool IsOpenEnded => EndDate is null;
 
+    /// <summary>
+    /// The last day the plan may charge for, or null when nothing but the plan itself ends it.
+    /// An auto-renewing contract keeps charging past its end date. A loan or lease with a fixed
+    /// number of instalments is owed in full whatever end date was typed in.
+    /// </summary>
+    public DateOnly? ChargesUntil
+        => Renewal == RenewalMode.Auto
+           || (Kind is ContractKind.Loan or ContractKind.Lease && ActiveRevision?.InstallmentCount is not null)
+            ? null
+            : EndDate;
+
+    /// <summary>Whether the plan in force still charges on this date.</summary>
+    public bool ChargesOn(DateOnly date, DateOnly today)
+        => !(ChargesUntil is { } last && date > last)
+        // Counted in the opening position already.
+        && !(Opening is { } opening && date < opening.AsOfDate)
+        // A closed contract keeps its past but owes nothing more.
+        && !(Status is ContractStatus.Ended or ContractStatus.Cancelled && date >= today);
+
+    /// <summary>
+    /// The plan date a payment stands for. A moved instalment still answers for the date it was
+    /// moved from — unless that date was never on any plan, i.e. it was a typing error.
+    /// </summary>
+    public DateOnly PlanDateOf(Payment payment)
+        => payment.Kind == PaymentKind.Scheduled
+           && payment.OriginalDueDate is { } original
+           && _revisions.Any(r => r.IsDueDate(original))
+            ? original
+            : payment.DueDate;
+
     // ── Factory ──────────────────────────────────────────────────────────────
 
     public static Contract Create(

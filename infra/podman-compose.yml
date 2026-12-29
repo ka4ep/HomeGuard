@@ -9,7 +9,8 @@
 services:
   # ── TLS-терминатор (passkeys/PWA/Web Push требуют HTTPS) ──────────────
   caddy:
-    image: docker.io/library/caddy:2
+    # Тег + digest; обновление — выбрать новый тег 2.x.y на hub.docker.com/_/caddy.
+    image: docker.io/library/caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b
     container_name: homeguard-caddy
     restart: unless-stopped
     depends_on:
@@ -34,9 +35,25 @@ services:
     image: homeguard:latest
     container_name: homeguard
     restart: unless-stopped
+    # В aspnet-образе нет curl, зато есть bash: GET /healthz через /dev/tcp.
+    # HEALTHCHECK из Containerfile podman игнорирует при OCI-формате, поэтому здесь.
+    # Статус: podman healthcheck run homeguard  /  podman ps (колонка STATUS).
+    healthcheck:
+      test:
+        - CMD
+        - bash
+        - -c
+        - >-
+          exec 3<>/dev/tcp/127.0.0.1/8080 &&
+          printf 'GET /healthz HTTP/1.0\r\nHost: localhost\r\n\r\n' >&3 &&
+          head -n1 <&3 | grep -q ' 200 '
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 30s
     ports:
       # Plain HTTP оставлен для подписчиков iCal-фида (NextCloud и т.п. по
-      # http://<сервер>:8080/api/calendar/feed.ics). Войти сюда по passkey нельзя
+      # http://<сервер>:8080/api/calendar/<token>/feed.ics). Войти сюда по passkey нельзя
       # (нет HTTPS) — для людей есть Caddy. Чтобы закрыть порт для сети и оставить
       # только Caddy: "127.0.0.1:8080:8080" (или убрать секцию ports совсем).
       - "8080:8080"
@@ -83,6 +100,10 @@ services:
       Blob__NextCloudUser:     "${NEXTCLOUD_USER}"
       Blob__NextCloudPassword: "${NEXTCLOUD_PASSWORD}"
       Blob__NextCloudFolder:   "${NEXTCLOUD_FOLDER}"
+
+      # ── iCal-фид ──────────────────────────────────────────────────────
+      # Секретная часть адреса подписки. Пустой = фид выключен.
+      Calendar__FeedToken: "${CALENDAR_FEED_TOKEN}"
 
       # ── Google Calendar ───────────────────────────────────────────────
       # По умолчанию выключен — iCal feed достаточен для Family Wall и NextCloud.

@@ -279,12 +279,15 @@ infra/
 
 Family Wall and NextCloud can subscribe to:
 ```
-http://your-server:8080/api/calendar/feed.ics
+http://your-server:8080/api/calendar/<token>/feed.ics
 ```
+`<token>` is `Calendar:FeedToken` (`CALENDAR_FEED_TOKEN` in `infra/.env`). The feed shows amounts and
+contract numbers, so without a token it is off. Settings shows the full address.
+
 The feed is refreshed every 6 hours and contains all active warranties and upcoming service dates.
 
 With Podman (§5) that URL keeps working while port 8080 is published. The HTTPS address
-`https://<SERVER_DOMAIN>/api/calendar/feed.ics` also works, but the subscribing client has
+`https://<SERVER_DOMAIN>/api/calendar/<token>/feed.ics` also works, but the subscribing client has
 to trust Caddy's root certificate.
 
 ## License

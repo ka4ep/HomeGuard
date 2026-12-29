@@ -1,0 +1,124 @@
+@namespace HomeGuard.Client.Common
+@using System.Globalization
+@inject ContractApiClient ContractApi
+@inject EquipmentApiClient EquipmentApi
+@inject NavigationManager Nav
+@inject IStringLocalizer<Strings> L
+
+@*
+    Every contract that is still being paid, one block each: what it is for, how much, on
+    which day, and how far along. "Upcoming payments" answers what is due soon; this answers
+    what the household is committed to, whether or not anything falls due this month.
+*@
+@if (_items is { Count: > 0 })
+{
+    <MudCard Elevation="1" Class="mb-4">
+        <MudCardContent>
+            <MudStack Row="true" AlignItems="AlignItems.Center" Justify="Justify.SpaceBetween"
+                      Class="mb-2" Style="flex-wrap:wrap">
+                <MudText Typo="Typo.subtitle2">@L["Home_ActivePayments"]</MudText>
+                <MudText Typo="Typo.body2" Class="hg-tabular" Color="Color.Secondary">
+                    @L["Home_MonthlyAverage", MonthlyAverage]
+                </MudText>
+            </MudStack>
+
+            <MudGrid Spacing="2">
+                @foreach (var item in _items)
+                {
+                    <MudItem xs="12" sm="6" md="4" Class="d-flex">
+                        <MudPaper Outlined="true" Class="pa-3" Style="width:100%; cursor:pointer"
+                                  @onclick="@(() => Nav.NavigateTo($"/contracts/{item.Contract.Id}"))">
+                            <MudText Typo="Typo.subtitle1">@item.Contract.Name</MudText>
+                            @if (item.EquipmentName is not null)
+                            {
+                                <MudText Typo="Typo.caption" Color="Color.Secondary">@item.EquipmentName</MudText>
+                            }
+
+                            <MudText Typo="Typo.h6" Class="hg-tabular mt-1">
+                                @Money(item.Amount, item.Contract.Currency)
+                                <span class="mud-typography-body2">@IntervalOf(item)</span>
+                            </MudText>
+
+                            @if (item.Summary.NextDueDate is { } next)
+                            {
+                                <MudText Typo="Typo.body2">
+                                    @if (item.Contract.IntervalMonths == 1)
+                                    {
+                                        @L["Home_PayDay", next.Day]
+                                        <text> · </text>
+                                    }
+                                    @L["Home_NextOn", next.ToString("d", CultureInfo.CurrentCulture)]
+                                </MudText>
+                            }
+
+                            @if (item.Summary.InstallmentsTotal is { } total and > 0)
+                            {
+                                <MudText Typo="Typo.body2" Class="hg-tabular mt-2">
+                                    @L["Home_PaidOfTotal", item.Summary.InstallmentsPaid, total]
+                                </MudText>
+                                <MudProgressLinear Color="Color.Primary" Class="mt-1"
+                                                   Value="@(100.0 * item.Summary.InstallmentsPaid / total)" />
+                            }
+                            else
+                            {
+                                <MudText Typo="Typo.body2" Class="hg-tabular mt-2">
+                                    @L["Home_PaidOpenEnded", item.Summary.InstallmentsPaid]
+                                </MudText>
+                            }
+
+                            @if (item.Summary.OverdueCount > 0)
+                            {
+                                <MudChip T="string" Color="Color.Error" Size="Size.Small" Class="mt-2 ml-0">
+                                    @L["Home_OverdueCount", item.Summary.OverdueCount]
+                                </MudChip>
+                            }
+                        </MudPaper>
+                    </MudItem>
+                }
+            </MudGrid>
+        </MudCardContent>
+    </MudCard>
+}
+
+@code {
+    private sealed record Item(
+        ContractDto Contract, ContractSummaryDto Summary, string? EquipmentName, decimal Amount);
+
+    private List<Item>? _items;
+
+    protected override async Task OnInitializedAsync()
+    {
+        var contracts = (await ContractApi.GetAllAsync(status: ContractStatus.Active) ?? [])
+            .Where(c => c.CurrentInstallment is > 0m)
+            .ToList();
+        if (contracts.Count == 0) return;
+
+        var equipmentTask = EquipmentApi.GetAllAsync();
+        var summaries = await Task.WhenAll(contracts.Select(c => ContractApi.GetSummaryAsync(c.Id)));
+        var equipment = await equipmentTask ?? [];
+
+        _items =
+        [
+            .. contracts
+                .Zip(summaries)
+                // A plan that has run out stays "active" until somebody closes the contract.
+                .Where(p => p.Second is { } s && (s.NextDueDate is not null || s.OverdueCount > 0))
+                .Select(p => new Item(
+                    p.First, p.Second!,
+                    equipment.FirstOrDefault(e => e.Id == p.First.EquipmentId)?.Name,
+                    p.Second!.CurrentInstallment ?? p.First.CurrentInstallment!.Value))
+                .OrderBy(i => i.Summary.NextDueDate)
+                .ThenBy(i => i.Contract.Name)
+        ];
+    }
+
+    /// <summary>Quarterly and yearly instalments spread over their months; currencies are not mixed.</summary>
+    private string MonthlyAverage => string.Join(" + ", _items!
+        .GroupBy(i => i.Contract.Currency)
+        .Select(g => Money(g.Sum(i => i.Amount / Math.Max(i.Contract.IntervalMonths ?? 1, 1)), g.Key)));
+
+    private string IntervalOf(Item item) => ContractFormat.IntervalLabel(L, item.Contract.IntervalMonths ?? 1);
+
+    private static string Money(decimal amount, string currency)
+        => $"{amount.ToString("N2", CultureInfo.CurrentCulture)} {ContractFormat.CurrencySymbol(currency)}";
+}

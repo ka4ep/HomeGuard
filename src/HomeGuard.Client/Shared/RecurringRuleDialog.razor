@@ -19,9 +19,9 @@
                                  HelperText=@(L["Rule_IntervalHelp"]) HideSpinButtons="true" />
             </MudItem>
             <MudItem xs="12" sm="6">
-                <MudNumericField @bind-Value="_form.IntervalMeter"
+                <DecimalField @bind-Value="_form.IntervalMeter"
                                  Label=@(IntervalMeterLabel)
-                                 HelperText=@(L["Rule_IntervalHelp"]) HideSpinButtons="true" />
+                                 HelperText=@(L["Rule_IntervalHelp"])  Format="0.###" />
             </MudItem>
             <MudItem xs="12" sm="6">
                 <MudNumericField @bind-Value="_form.MaterializeDaysAhead" Label=@(L["Rule_MaterializeDays"]) HideSpinButtons="true" />

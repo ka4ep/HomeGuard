@@ -15,11 +15,17 @@
 
 <MudText Typo="Typo.h5" Class="mb-2">@L["Nav_Timeline"]</MudText>
 
-<MudStack Row="true" Class="mb-4" Spacing="2">
+<MudStack Row="true" Class="mb-4" Spacing="2" Wrap="Wrap.Wrap" AlignItems="AlignItems.Center">
     <MudButton Variant="Variant.Outlined" Size="Size.Small"
                OnClick="@(() => TimelineInterop.FocusTodayAsync())">@L["Timeline_Today"]</MudButton>
     <MudButton Variant="Variant.Outlined" Size="Size.Small"
                OnClick="@(() => TimelineInterop.FitAsync())">@L["Timeline_FitAll"]</MudButton>
+    <MudIconButton Icon="@Icons.Material.Outlined.ZoomOut" Size="Size.Small"
+                   title="@ZoomHint" aria-label="@L["Timeline_ZoomOut"]"
+                   OnClick="@(() => TimelineInterop.ZoomAsync(1 / ZoomStep))" />
+    <MudIconButton Icon="@Icons.Material.Outlined.ZoomIn" Size="Size.Small"
+                   title="@ZoomHint" aria-label="@L["Timeline_ZoomIn"]"
+                   OnClick="@(() => TimelineInterop.ZoomAsync(ZoomStep))" />
     <MudSpacer />
     <MudChip T="string" Style="@WarrantyChipStyle" Size="Size.Small"
              Icon="@Icons.Material.Filled.VerifiedUser"
@@ -37,10 +43,23 @@
     <MudProgressLinear Indeterminate="true" Class="mb-2" />
 }
 
+@if (_loadFailed)
+{
+    <MudAlert Severity="Severity.Error" Dense="true" Class="mb-2">
+        @L["Timeline_LoadFailed"]
+        <MudButton Variant="Variant.Text" Size="Size.Small" OnClick="LoadAndShowAsync">@L["Session_Retry"]</MudButton>
+    </MudAlert>
+}
+
 <div id="@ElementId" class="hg-timeline-host"></div>
 
 @code {
+    private const double ZoomStep = 1.5;
+    private string ZoomHint => L["Timeline_ZoomHint"];
+
     private bool _loading = true;
+    private bool _loadFailed;
+    private bool _created;
     private bool _showWarranties = true;
     private bool _showServices = true;
     private bool _showContracts = true;
@@ -86,11 +105,39 @@
 
         TimelineInterop.MaterializeRequested += OnMaterializeRequestedAsync;
 
-        await LoadDataAsync();
-        await TimelineInterop.CreateAsync(ElementId, BuildRows(), BuildTimelineOptions());
+        await LoadAndShowAsync();
+    }
+
+    private async Task LoadAndShowAsync()
+    {
+        _loading    = true;
+        _loadFailed = false;
+        StateHasChanged();
+
+        try
+        {
+            await LoadDataAsync();
+            await ShowAsync();
+        }
+        catch (Exception ex) when (ex is HttpRequestException or TaskCanceledException or System.Text.Json.JsonException)
+        {
+            _loadFailed = true;
+        }
 
         _loading = false;
         StateHasChanged();
+    }
+
+    private async Task ShowAsync()
+    {
+        if (_created)
+        {
+            await TimelineInterop.UpdateAsync(BuildRows());
+            return;
+        }
+
+        await TimelineInterop.CreateAsync(ElementId, BuildRows(), BuildTimelineOptions());
+        _created = true;
     }
 
     private async Task LoadDataAsync()
@@ -402,9 +449,13 @@
     private static string FuzzyGetOrAdd(List<string> clusters, string title)
     {
         var norm = Norm(title);
+        var numbers = Numbers(norm);
         foreach (var c in clusters)
         {
             var normC = Norm(c);
+            // "ТО-10" and "ТО-20" are one typo apart and two different jobs.
+            if (Numbers(normC) != numbers) continue;
+
             var maxLen = Math.Max(norm.Length, normC.Length);
             if (maxLen == 0 || (double)Lev(norm, normC) / maxLen < 0.25)
                 return c;                       // matched → return first-seen canonical
@@ -415,6 +466,9 @@
 
     private static string Norm(string s) =>
         Regex.Replace(s.Trim().ToLowerInvariant(), @"\s+", " ");
+
+    private static string Numbers(string s) =>
+        string.Join(' ', Regex.Matches(s, @"\d+").Select(m => m.Value.TrimStart('0')));
 
     private static int Lev(string a, string b)
     {
@@ -459,23 +513,34 @@
         {
             ["Completed"] = L["ServiceStatus_Completed"],
             ["Planned"]   = L["ServiceStatus_Planned"],
+            ["Projected"] = L["Schedule_Projected"],
+            ["Paid"]      = L["Schedule_Paid"],
+            ["Skipped"]   = L["Schedule_Skipped"],
+            ["Failed"]    = L["Schedule_Failed"],
+            ["Manual"]    = L["Timeline_ReadingManual"],
+            ["Auto"]      = L["Timeline_ReadingAuto"],
         });
 
     // ── Materialize ("Materialize now" on a Predicted event's card) ───────────
 
     private async Task OnMaterializeRequestedAsync(Guid ruleId)
     {
-        var result = await RuleApi.MaterializeNowAsync(ruleId);
-        if (result is null)
+        try
         {
-            Snackbar.Add(L["Timeline_CannotMaterialize"], Severity.Warning);
+            if (await RuleApi.MaterializeNowAsync(ruleId) is null)
+            {
+                Snackbar.Add(L["Timeline_CannotMaterialize"], Severity.Warning);
+                return;
+            }
+        }
+        catch (HttpRequestException)
+        {
+            Snackbar.Add(L["Timeline_LoadFailed"], Severity.Error);
             return;
         }
 
         Snackbar.Add(L["Timeline_PlannedCreated"], Severity.Success);
-        await LoadDataAsync();
-        await TimelineInterop.UpdateAsync(BuildRows());
-        StateHasChanged();
+        await LoadAndShowAsync();
     }
 
     public async ValueTask DisposeAsync()

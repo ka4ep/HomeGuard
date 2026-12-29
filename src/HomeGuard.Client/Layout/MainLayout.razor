@@ -12,38 +12,59 @@
 
 <MudLayout>
     <MudAppBar Elevation="0">
-        <MudIconButton Icon="@Icons.Material.Filled.Menu"
-                       Color="Color.Inherit"
-                       Edge="Edge.Start"
-                       OnClick="@ToggleDrawer" />
+        @if (_signedIn)
+        {
+            <MudIconButton Icon="@Icons.Material.Filled.Menu"
+                           Color="Color.Inherit"
+                           Edge="Edge.Start"
+                           OnClick="@ToggleDrawer" />
+        }
         <MudText Typo="Typo.h6" Class="ml-2" Style="font-weight:600;letter-spacing:-.01em">
             Home Guard
         </MudText>
         <MudSpacer />
     </MudAppBar>
 
-    <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Always">
-        <MudDrawerHeader>
-            <MudText Typo="Typo.subtitle2"
-                     Style="color:var(--hg-text-on-bg-strong);text-transform:uppercase;letter-spacing:.08em;font-size:.7rem">
-                @L["Nav_Heading"]
-            </MudText>
-        </MudDrawerHeader>
-        <NavMenu />
-    </MudDrawer>
+    @* No menu until someone is signed in: every entry in it leads to a page that needs
+       a session. Creating NavMenu only now also means it reads the fresh account name. *@
+    @if (_signedIn)
+    {
+        <MudDrawer @bind-Open="_drawerOpen" Elevation="0" ClipMode="DrawerClipMode.Always">
+            <MudDrawerHeader>
+                <MudText Typo="Typo.subtitle2"
+                         Style="color:var(--hg-text-on-bg-strong);text-transform:uppercase;letter-spacing:.08em;font-size:.7rem">
+                    @L["Nav_Heading"]
+                </MudText>
+            </MudDrawerHeader>
+            <NavMenu />
+        </MudDrawer>
+    }
 
     <MudMainContent>
         <MudContainer MaxWidth="MaxWidth.Large" Class="my-4">
-            @* Nothing renders until we know whether anyone is signed in. Without this the
+            @* No protected page renders until we know someone is signed in. Without this the
                page draws, its data load 401s, and the redirect yanks it away again — which
-               is what "Settings flashes up and then bounces to login" was. *@
-            @if (_sessionChecked)
+               is what "Settings flashes up and then bounces to login" was. The login page
+               itself needs no session, so it is never held back. *@
+            @if (_signedIn || OnLoginPage)
             {
                 @Body
+            }
+            else if (_checkFailed)
+            {
+                <MudAlert Severity="Severity.Error" Class="mb-3">
+                    @L["Session_CheckFailed"]
+                </MudAlert>
+                <MudButton Variant="Variant.Filled" Color="Color.Primary" OnClick="CheckSessionAsync">
+                    @L["Session_Retry"]
+                </MudButton>
             }
             else
             {
                 <MudProgressLinear Indeterminate="true" />
+                <MudText Typo="Typo.body2" Align="Align.Center" Class="mt-3">
+                    @L["Session_Checking"]
+                </MudText>
             }
         </MudContainer>
     </MudMainContent>
@@ -51,12 +72,23 @@
 
 @code {
     private bool _drawerOpen = true;
-    private bool _sessionChecked;
+    private bool _signedIn;
+    private bool _checkFailed;
     private void ToggleDrawer() => _drawerOpen = !_drawerOpen;
 
     private bool OnLoginPage => Nav.ToBaseRelativePath(Nav.Uri)
         .TrimStart('/')
         .StartsWith("login", StringComparison.OrdinalIgnoreCase);
+
+    // One hook, every navigation — the other half of the action trail ApiAuthHandler
+    // covers for API calls; between the two, "went to page X, then Y broke" is
+    // reconstructable from the log buffer alone.
+    protected override void OnInitialized() => Nav.LocationChanged += OnLocationChanged;
+
+    // Not OnInitializedAsync: the layout instance outlives navigation, so a check made
+    // only on creation never repeats after the redirect to /login or after signing in.
+    // Body changes on every navigation, which brings us back here each time.
+    protected override Task OnParametersSetAsync() => CheckSessionAsync();
 
     /// <summary>
     /// The one place the app asks "is anyone signed in?", before any page gets to render.
@@ -64,20 +96,36 @@
     /// that separately by 401-ing partway through its own data load — which is both ugly
     /// and, when several loads raced, how a single 401 used to take the renderer down.
     /// </summary>
-    protected override async Task OnInitializedAsync()
+    private async Task CheckSessionAsync()
     {
-        // One hook, every navigation — the other half of the action trail ApiAuthHandler
-        // covers for API calls; between the two, "went to page X, then Y broke" is
-        // reconstructable from the log buffer alone.
-        Nav.LocationChanged += OnLocationChanged;
-
         if (OnLoginPage)
         {
-            _sessionChecked = true;
+            // Covers signing out: the menu goes away along with the session.
+            _signedIn = false;
+            _checkFailed = false;
             return;
         }
 
-        if (await Session.GetAsync() is null)
+        if (_signedIn) return;
+        _checkFailed = false;
+
+        MeDto? me;
+        try
+        {
+            me = await Session.GetAsync();
+        }
+        catch (Exception ex)
+        {
+            // Not "signed out" — we could not find out. Say so instead of redirecting.
+            Logger.LogWarning(ex, "Could not check the session.");
+            Session.Invalidate();
+            _checkFailed = true;
+            return;
+        }
+
+        if (OnLoginPage) return;
+
+        if (me is null)
         {
             // Deliberate and singular, so no forceLoad is needed: an ordinary SPA
             // navigation swaps to the login page without reloading the whole runtime.
@@ -85,24 +133,15 @@
             return;
         }
 
-        _sessionChecked = true;
-    }
+        if (_signedIn) return;
+        _signedIn = true;
+        StateHasChanged();
 
-    /// <summary>
-    /// The app has already started in whatever language this device remembers. Once the
-    /// session is known, a device that has never chosen adopts the account's language —
-    /// which is what makes signing in on a new phone come up in the right language.
-    /// </summary>
-    protected override async Task OnAfterRenderAsync(bool firstRender)
-    {
-        if (!firstRender) return;
-
-        // Free: SessionService caches the one in-flight request, so this is the same
-        // answer OnInitializedAsync already got, not a second round trip.
-        var me = await Session.GetAsync();
-        await Language.ReconcileWithAccountAsync(me?.Language);
-
-        if (me is not null) await RefreshAttentionBadgeAsync();
+        // The app has already started in whatever language this device remembers. A device
+        // that has never chosen adopts the account's language — which is what makes signing
+        // in on a new phone come up in the right language.
+        await Language.ReconcileWithAccountAsync(me.Language);
+        await RefreshAttentionBadgeAsync();
     }
 
     private void OnLocationChanged(object? sender, LocationChangedEventArgs e)

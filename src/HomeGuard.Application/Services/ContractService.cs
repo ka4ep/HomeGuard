@@ -39,7 +39,10 @@ public sealed record UpdateContractCommand(
     string? Notes = null,
     decimal? CoverageAmount = null,
     decimal? Deductible = null,
-    IReadOnlyList<string>? Tags = null);
+    IReadOnlyList<string>? Tags = null,
+    Guid? EquipmentId = null,
+    // Set by callers that send the link; an older queued edit without it must not detach.
+    bool ChangeEquipment = false);
 
 public sealed record AddRevisionCommand(
     Guid ContractId,
@@ -210,7 +213,7 @@ public sealed class ContractService
         _uow  = uow;
     }
 
-    private static DateOnly Today => DateOnly.FromDateTime(DateTime.UtcNow);
+    private static DateOnly Today => HomeClock.Today;
 
     // ── Reads ────────────────────────────────────────────────────────────────
 
@@ -275,6 +278,8 @@ public sealed class ContractService
             coverageAmount:         cmd.CoverageAmount,
             deductible:             cmd.Deductible,
             tags:                   cmd.Tags);
+
+        if (cmd.ChangeEquipment) contract.AttachToEquipment(cmd.EquipmentId);
 
         await _uow.SaveChangesAsync(ct);
         return contract;
@@ -527,6 +532,7 @@ public sealed class ContractService
 
         if (cmd.Reopen) payment.Reopen();
         payment.Reschedule(cmd.DueDate, cmd.AmountDue);
+        payment.Describe(cmd.Kind, cmd.Note);
         await _uow.SaveChangesAsync(ct);
         return payment;
     }
@@ -556,14 +562,54 @@ public sealed class ContractService
             r.Payment.IsOverdue(today)))];
     }
 
+    /// <summary>
+    /// Deletes a payment. When the plan would only project the same instalment again, the row
+    /// stays as Skipped instead — that is what records "this one is not happening". Deleting
+    /// a skipped row removes it for real and lets the plan have the date back.
+    /// </summary>
     public async Task<bool> DeletePaymentAsync(Guid paymentId, CancellationToken ct = default)
     {
         var payment = await _repo.GetPaymentAsync(paymentId, ct);
         if (payment is null) return false;
 
-        _repo.RemovePayment(payment);
+        var contract = await _repo.GetWithDetailsAsync(payment.ContractId, ct);
+        if (contract is not null && WouldReappear(contract, payment))
+        {
+            payment.Reopen();              // clears what was paid, if it was
+            payment.MarkSkipped();
+        }
+        else
+        {
+            _repo.RemovePayment(payment);
+        }
+
         await _uow.SaveChangesAsync(ct);
         return true;
+    }
+
+    private static bool WouldReappear(Contract contract, Payment payment)
+    {
+        if (payment.Status == PaymentStatus.Skipped || contract.ActiveRevision is not { } revision)
+            return false;
+
+        var others = contract.Payments.Where(p => p.Id != payment.Id && p.Kind == payment.Kind);
+
+        switch (payment.Kind)
+        {
+            case PaymentKind.Scheduled:
+                var planDate = contract.PlanDateOf(payment);
+                return revision.IsDueDate(planDate)
+                    && contract.ChargesOn(planDate, Today)
+                    && others.All(p => contract.PlanDateOf(p) != planDate);
+
+            case PaymentKind.Residual:
+                return revision.EffectiveResidualDueDate is { } due
+                    && contract.ChargesOn(due, Today)
+                    && !others.Any();
+
+            default:
+                return false;
+        }
     }
 
     // ── The schedule ─────────────────────────────────────────────────────────
@@ -608,7 +654,7 @@ public sealed class ContractService
                 }
                 else if (principal is null && position is not null
                          && p.Kind == PaymentKind.Scheduled && p.Status == PaymentStatus.Planned
-                         && position.Forward.FirstOrDefault(r => r.DueDate == p.DueDate) is { } planned)
+                         && position.Forward.FirstOrDefault(r => r.DueDate == contract.PlanDateOf(p)) is { } planned)
                 {
                     (principal, interest, balanceAfter) = (planned.Principal, planned.Interest, planned.BalanceAfter);
                 }
@@ -634,10 +680,11 @@ public sealed class ContractService
 
         // A date already covered by a real instalment must not also appear as a projection —
         // that is the same double-counting the opening position guards against, one level
-        // down. Only scheduled rows count: a lump sum on the same day covers nothing.
-        var covered = stored
-            .Where(e => e.Kind == PaymentKind.Scheduled)
-            .Select(e => e.DueDate)
+        // down. Only scheduled rows count: a lump sum on the same day covers nothing. A moved
+        // row covers the date it was moved from, even when it has left the window.
+        var covered = contract.Payments
+            .Where(p => p.Kind == PaymentKind.Scheduled)
+            .Select(contract.PlanDateOf)
             .ToHashSet();
 
         var forward = position?.Forward.ToDictionary(r => r.DueDate)
@@ -656,9 +703,7 @@ public sealed class ContractService
             if (payoff is { } last && due > last) break;      // the balance is gone before the count is
             if (due < from) continue;
 
-            // Anything before the opening cut-off is already counted in summary.
-            if (contract.Opening is { } opening && due < opening.AsOfDate) continue;
-            if (covered.Contains(due)) continue;
+            if (!contract.ChargesOn(due, today) || covered.Contains(due)) continue;
 
             if (forward.TryGetValue(due, out var row))
             {
@@ -679,8 +724,27 @@ public sealed class ContractService
             if (projected.Count > 1000) break;
         }
 
+        if (ResidualDue(contract) is { } residualDue
+            && residualDue >= from && residualDue <= to
+            && contract.ChargesOn(residualDue, today))
+        {
+            var residual = revision.ResidualAmount!.Value;
+            projected.Add(new ScheduleEntry(
+                ScheduleOrigin.Projected, residualDue, residual, null, null, PaymentKind.Residual, null,
+                IsOverdue: residualDue < today,
+                PrincipalPart: position is null ? null : residual,
+                InterestPart:  position is null ? null : 0m,
+                BalanceAfter:  position is null ? null : 0m));
+        }
+
         return [.. stored.Concat(projected).OrderBy(e => e.DueDate).ThenBy(e => e.InstallmentNo)];
     }
+
+    /// <summary>When the lease residual falls due, or null once a row of its own stands for it.</summary>
+    private static DateOnly? ResidualDue(Contract contract)
+        => contract.Payments.Any(p => p.Kind == PaymentKind.Residual)
+            ? null
+            : contract.ActiveRevision?.EffectiveResidualDueDate;
 
     /// <summary>
     /// Paid so far, left to pay, and what falls due next — with the opening position
@@ -717,18 +781,10 @@ public sealed class ContractService
 
         var position = LoanMath.TryGetPosition(contract);
 
-        var next = contract.Payments
-            .Where(p => p.Status == PaymentStatus.Planned && p.DueDate >= today)
-            .OrderBy(p => p.DueDate)
-            .FirstOrDefault();
-
-        // Nothing materialised yet — fall back to the first projection from today on.
-        ScheduleEntry? nextProjected = null;
-        if (next is null && revision is not null)
-        {
-            nextProjected = BuildSchedule(contract, today, today.AddYears(2))
-                .FirstOrDefault(e => e.Origin == ScheduleOrigin.Projected);
-        }
+        // Stored and projected together: a payment moved months ahead must not hide the
+        // ordinary instalment that falls due before it.
+        var next = BuildSchedule(contract, today, today.AddYears(2))
+            .FirstOrDefault(e => e.Origin == ScheduleOrigin.Projected || e.Status == PaymentStatus.Planned);
 
         return new ContractSummary(
             ContractId:            contract.Id,
@@ -739,8 +795,8 @@ public sealed class ContractService
             InstallmentsRemaining: total is { } t ? Math.Max(t - installmentsPaid, 0) : null,
             RemainingBalance:      position?.Balance,
             CurrentInstallment:    revision?.EffectiveInstallment,
-            NextDueDate:           next?.DueDate ?? nextProjected?.DueDate,
-            NextDueAmount:         next?.AmountDue ?? nextProjected?.Amount,
+            NextDueDate:           next?.DueDate,
+            NextDueAmount:         next?.Amount,
             OverdueCount:          contract.Payments.Count(p => p.IsOverdue(today)),
             InterestPaidToDate:    InterestPaidToDate(contract, position, paidToDate, paidRows),
             InterestRemaining:     position is { RateKnown: true } ? position.Forward.Sum(r => r.Interest) : null,

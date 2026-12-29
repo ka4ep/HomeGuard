@@ -225,24 +225,21 @@ public sealed class ScheduledJobRepository : RepositoryBase<ScheduledJob>, ISche
     public async Task<IReadOnlyList<ScheduledJob>> GetReadyJobsAsync(
         DateTimeOffset now, int limit = 20, CancellationToken ct = default)
     {
-        // Enum and DateTimeOffset comparisons are not translatable in SQLite via EF Core.
-        // Job count stays small — client-side filtering is fine.
-        var all = await Set.ToListAsync(ct);
-        return all
-            .Where(j => j.Status == JobStatus.Pending && j.RunAfter <= now)
+        // SQLite cannot compare DateTimeOffset, so RunAfter is checked in memory; the status
+        // filter keeps finished jobs, which only accumulate, out of it.
+        var pending = await Set.Where(j => j.Status == JobStatus.Pending).ToListAsync(ct);
+        return pending
+            .Where(j => j.RunAfter <= now)
             .OrderBy(j => j.RunAfter)
             .Take(limit)
             .ToList();
     }
 
-    public async Task<bool> ExistsPendingAsync(string correlationKey, CancellationToken ct = default)
-    {
-        var all = await Set
-            .Where(j => j.CorrelationKey == correlationKey)
-            .ToListAsync(ct);
+    public Task<bool> ExistsAsync(string correlationKey, CancellationToken ct = default)
+        => Set.AnyAsync(j => j.CorrelationKey == correlationKey, ct);
 
-        return all.Any(j => j.Status == JobStatus.Pending || j.Status == JobStatus.Running);
-    }
+    public async Task<IReadOnlyList<ScheduledJob>> GetRunningAsync(CancellationToken ct = default)
+        => await Set.Where(j => j.Status == JobStatus.Running).ToListAsync(ct);
 }
 
 // ── AppUser ───────────────────────────────────────────────────────────────────
@@ -286,7 +283,8 @@ public sealed class ContractRepository : RepositoryBase<Contract>, IContractRepo
         Guid? equipmentId = null,
         CancellationToken ct = default)
     {
-        var query = Set.AsQueryable();
+        // The list shows each contract's current instalment, which lives on its revisions.
+        var query = Set.Include(c => c.Revisions).ThenInclude(r => r.Adjustments).AsQueryable();
 
         if (kind        is { } k) query = query.Where(c => c.Kind == k);
         if (status      is { } s) query = query.Where(c => c.Status == s);
@@ -321,6 +319,7 @@ public sealed class ContractRepository : RepositoryBase<Contract>, IContractRepo
         // filtering happens in memory — the same trade-off WarrantyRepository makes, and
         // for the same reason: a household has dozens of these, not millions.
         var all = await Set
+            .Include(c => c.Revisions).ThenInclude(r => r.Adjustments)
             .Where(c => c.Status == ContractStatus.Active && c.EndDate != null)
             .ToListAsync(ct);
 

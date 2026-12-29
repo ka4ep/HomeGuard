@@ -61,72 +61,77 @@ public sealed class BlobStorageService : IBlobStorage
         return localPath;
     }
 
-    public async Task<bool> SyncToRemoteAsync(BlobEntry blob, CancellationToken ct = default)
+    public bool IsRemoteConfigured => _options.IsNextCloudConfigured;
+
+    public async Task<string?> SyncToRemoteAsync(BlobEntry blob, CancellationToken ct = default)
     {
         if (!_options.IsNextCloudConfigured)
         {
             _logger.LogDebug("NextCloud not configured — skipping remote sync for blob {Id}.", blob.Id);
-            return false;
+            return null;
         }
 
         if (blob.LocalPath is null)
         {
             _logger.LogWarning("Blob {Id} has no local path to sync from.", blob.Id);
-            return false;
+            return null;
         }
 
         try
         {
             using var client = BuildWebDavClient();
 
-            var remotePath   = $"{_options.NextCloudFolder}/{blob.OwnerEntityId}/{blob.FileName}";
-            var fullRemoteUrl = $"{_options.NextCloudBaseUrl?.TrimEnd('/')}/{remotePath}";
+            // Two receipts photographed the same day are both "image.jpg": the id keeps one from
+            // replacing the other.
+            var name       = $"{Path.GetFileNameWithoutExtension(blob.FileName)}_{blob.Id:N}{Path.GetExtension(blob.FileName)}";
+            var folder     = $"{_options.NextCloudFolder.Trim('/')}/{blob.OwnerEntityId}";
+            var remotePath = $"{folder}/{name}";
 
             // Ensure the remote directory exists.
-            await EnsureRemoteDirectoryAsync(client, blob.OwnerEntityId, ct);
+            await EnsureRemoteDirectoryAsync(client, folder);
 
             await using var fs = new FileStream(blob.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
-            var result = await client.PutFile(fullRemoteUrl, fs);
+            var result = await client.PutFile(RemoteUrl(remotePath), fs);
 
             if (result.IsSuccessful)
             {
                 _logger.LogInformation("Blob {Id} synced to NextCloud: {RemotePath}", blob.Id, remotePath);
-                return true;
+                return remotePath;
             }
 
             _logger.LogWarning("NextCloud PUT failed for blob {Id}: {Status}", blob.Id, result.StatusCode);
-            return false;
+            return null;
         }
         catch (Exception ex)
         {
             _logger.LogError(ex, "Exception syncing blob {Id} to NextCloud.", blob.Id);
-            return false;
+            return null;
         }
     }
 
     public async Task<Stream> ReadAsync(BlobEntry blob, CancellationToken ct = default)
     {
-        // Prefer NextCloud; fall back to local disk.
+        // The local copy is the original and needs no network; NextCloud covers its loss.
+        if (blob.LocalPath is not null && File.Exists(blob.LocalPath))
+            return new FileStream(blob.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+
         if (blob.NextCloudPath is not null && _options.IsNextCloudConfigured)
         {
-            try
+            using var client   = BuildWebDavClient();
+            using var response = await client.GetRawFile(RemoteUrl(blob.NextCloudPath));
+            if (response.IsSuccessful && response.Stream is not null)
             {
-                using var client = BuildWebDavClient();
-                var fullUrl = $"{_options.NextCloudBaseUrl?.TrimEnd('/')}/{blob.NextCloudPath}";
-                var response = await client.GetRawFile(fullUrl);
-                if (response.IsSuccessful && response.Stream is not null)
-                    return response.Stream;
+                // Copied out: the response stream does not outlive the client.
+                var copy = new MemoryStream();
+                await response.Stream.CopyToAsync(copy, ct);
+                copy.Position = 0;
+                return copy;
             }
-            catch (Exception ex)
-            {
-                _logger.LogWarning(ex, "NextCloud read failed for blob {Id}, falling back to local.", blob.Id);
-            }
+
+            _logger.LogWarning("NextCloud GET failed for blob {Id}: {Status}", blob.Id, response.StatusCode);
         }
 
-        if (blob.LocalPath is null)
-            throw new FileNotFoundException($"Blob {blob.Id} has no available storage location.");
-
-        return new FileStream(blob.LocalPath, FileMode.Open, FileAccess.Read, FileShare.Read);
+        throw new FileNotFoundException($"Blob {blob.Id} is neither on local disk nor in NextCloud.");
     }
 
     public async Task DeleteAsync(BlobEntry blob, CancellationToken ct = default)
@@ -137,8 +142,7 @@ public sealed class BlobStorageService : IBlobStorage
             try
             {
                 using var client = BuildWebDavClient();
-                var fullUrl = $"{_options.NextCloudBaseUrl?.TrimEnd('/')}/{blob.NextCloudPath}";
-                await client.Delete(fullUrl);
+                await client.Delete(RemoteUrl(blob.NextCloudPath));
             }
             catch (Exception ex)
             {
@@ -165,16 +169,19 @@ public sealed class BlobStorageService : IBlobStorage
                 _options.NextCloudPassword),
         });
 
-    private async Task EnsureRemoteDirectoryAsync(
-        WebDavClient client, Guid ownerEntityId, CancellationToken ct)
-    {
-        var baseUrl  = _options.NextCloudBaseUrl!.TrimEnd('/');
-        var rootDir  = $"{baseUrl}/{_options.NextCloudFolder}";
-        var entityDir = $"{rootDir}/{ownerEntityId}";
+    /// <summary>Names come from phones and people: spaces, "#" and "?" must not end the URL early.</summary>
+    private string RemoteUrl(string relativePath)
+        => $"{_options.NextCloudBaseUrl!.TrimEnd('/')}/{string.Join('/', relativePath.Split('/').Select(Uri.EscapeDataString))}";
 
-        // MKCOL is idempotent — safe to call even if directory already exists.
-        await client.Mkcol(rootDir);
-        await client.Mkcol(entityDir);
+    /// <summary>
+    /// MKCOL makes one level at a time and refuses when the parent is missing. On a folder that
+    /// already exists it does nothing.
+    /// </summary>
+    private async Task EnsureRemoteDirectoryAsync(WebDavClient client, string folder)
+    {
+        var parts = folder.Split('/', StringSplitOptions.RemoveEmptyEntries);
+        for (var i = 1; i <= parts.Length; i++)
+            await client.Mkcol(RemoteUrl(string.Join('/', parts.Take(i))));
     }
 
     private static string SanitizeFileName(string name)
